@@ -19,12 +19,12 @@ if [ -f "$SETTINGS" ] && grep -q "ClawdCompanion" "$SETTINGS"; then
     for a in "${apps[@]}"; do [ -x "$a/Contents/Resources/clawd-hook" ] && tool="$a/Contents/Resources/clawd-hook" && break; done
   fi
   if [ ! -x "$tool" ]; then
-    echo "Hook-Programm nicht gefunden. Bitte die Einträge mit 'ClawdCompanion/bin/clawd-hook' in $SETTINGS manuell entfernen." >&2
+    echo "Hook program not found. Please remove the 'ClawdCompanion/bin/clawd-hook' entries from $SETTINGS by hand." >&2
     exit 1
   fi
   "$tool" config uninstall "$SETTINGS"
 else
-  echo "Keine eigenen Hooks in $SETTINGS."
+  echo "No hooks of this app in $SETTINGS."
 fi
 
 # 2. Stop only our process and remove the login item.
@@ -35,7 +35,7 @@ pkill -x ClawdCompanion 2>/dev/null || true
 
 # 3. Own files.
 for a in "${apps[@]}"; do
-  if [ -d "$a" ] && ours "$a"; then rm -rf "$a"; echo "Entfernt: $a"; fi
+  if [ -d "$a" ] && ours "$a"; then rm -rf "$a"; echo "Removed: $a"; fi
 done
 rm -f "$SUPPORT/clawd.sock" "$HOOK" "$HOOK.new"
 rmdir "$SUPPORT/bin" 2>/dev/null || true
@@ -43,10 +43,10 @@ rmdir "$SUPPORT/bin" 2>/dev/null || true
 if [ "$PURGE" = 1 ]; then
   rm -rf "$SUPPORT/backups"
   defaults delete local.clawd.companion 2>/dev/null || true
-  echo "Einstellungen und Sicherungen entfernt."
+  echo "Settings and backups removed."
 else
-  echo "Einstellungen und Sicherungen bleiben erhalten (mit --purge entfernen)."
+  echo "Settings and backups are kept (remove them with --purge)."
 fi
 rm -f "$SUPPORT/uninstall.sh"
 rmdir "$SUPPORT" 2>/dev/null || true
-echo "Deinstallation abgeschlossen."
+echo "Uninstall complete."

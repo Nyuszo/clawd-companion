@@ -1,24 +1,23 @@
-# Testbericht, Version 3.1.0 (6. Dezember 2026)
+# Test report, version 3.2.0 (6 December 2026)
 
-Testsystem: ein Mac mit Apple Silicon, macOS 27.2, nur Command Line Tools.
+Test system: one Apple Silicon Mac, macOS 27.2, Command Line Tools only.
 
-## Ausgeführt und bestanden
-| Prüfung | Ergebnis |
+## Run and passed
+| Check | Result |
 |---|---|
-| macOS-Tests (`clawd-tests`: Ereignisse, Zustände, Datenschutzfilter, Socket, Konfiguration, Choreografie) | 66 von 66 |
-| Go-Tests für Windows/Linux (Datenschutzfilter, Befehlserkennung, Zustände, Bildstreifen, Socket und Hook-Datei, X11-Protokoll gegen einen nachgebildeten Server) | bestanden |
-| `go vet` für macOS, Windows und Linux | ohne Befund |
-| Echte Claude-Code-Sitzung mit Hooks aus einer temporären `--settings`-Datei (macOS) | Start, Prompt, Read erfolgreich und fehlgeschlagen, Antwort, Ende kamen an; keine Dateiinhalte oder vollen Pfade |
-| Hooks in einer Kopie der echten `settings.json` eintragen und entfernen | übrige Einträge unverändert, nach dem Entfernen byte-identisch |
-| Suche nach Benutzername, lokalen Pfaden und E-Mail in den ausgelieferten Programmen | keine Treffer |
-| Darstellung der Szenen und Fenster hell/dunkel | als offline gerenderte Bilder angesehen |
+| macOS tests (events, states, privacy filter, socket, configuration, choreography) | 66 of 66 |
+| Go tests for Windows/Linux (privacy filter, command detection, states, frame strips, socket and hook file, X11 protocol against a stand-in server) | passed |
+| `go vet` for macOS, Windows and Linux | clean |
+| Real Claude Code session with hooks from a temporary `--settings` file (version 3.1.0) | events arrived; no file contents or full paths |
+| Adding hooks to the real `settings.json` | other keys and existing hooks unchanged |
+| Search for user name, local paths and email in shipped programs | no matches |
+| Scenes and windows | reviewed as offline renders |
 
-## Leistung (Leerlauf, 5 Minuten, vor der letzten Optimierung)
-1,84 % CPU (Ziel unter 1 %, **nicht erreicht**), 59 bis 74 MB RSS.
+## Idle load
+About 2 % CPU and 70 MB RSS over five minutes (version 3.1.0). The target of under 1 % was **not met**.
 
-## Nicht getestet
-- Windows und Linux auf echten Systemen
-- Bedienung am Bildschirm (Hover, Ziehen, Klick-Durchlässigkeit, Menüs) durch eine automatisierte oder dokumentierte Prüfung
-- vollständiger Durchlauf von `uninstall.sh`
-- dauerhaft aktivierte Hooks in den echten Claude-Einstellungen
-- VoiceOver, mehrere Monitore, Intel-Macs, andere macOS-Versionen
+## Not tested
+- Windows and Linux on real systems
+- Hover, dragging, click-through and menus by a documented on-screen check
+- A full run of `uninstall.sh`
+- VoiceOver, several monitors, Intel Macs, other macOS versions

@@ -91,7 +91,7 @@ func (p *Painter) bubble(img *image.RGBA, title, detail string) {
 	if detail != "" {
 		h = 48
 	}
-	x, y := (canvasW-w)/2, 50-h
+	x, y := (canvasW-w)/2, petY+22-h
 	box := func(inset int, c color.RGBA) {
 		r := image.Rect(x+inset, y+inset, x+w-inset, y+h-inset)
 		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
@@ -112,7 +112,7 @@ func (p *Painter) bubble(img *image.RGBA, title, detail string) {
 
 // fit maps text to the glyphs of the built in font and shortens it.
 func fit(s string, n int) string {
-	s = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "AE", "Ö", "OE", "Ü", "UE", "ß", "ss").Replace(s)
+	s = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "AE", "Ö", "OE", "Ü", "UE", "ß", "ss", "é", "e", "á", "a").Replace(s)
 	var b strings.Builder
 	for _, r := range strings.ToUpper(s) {
 		if _, ok := glyphs[r]; !ok {

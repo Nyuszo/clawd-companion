@@ -61,7 +61,7 @@ do {
     o.apply(hook("Stop", at: 30), now: 2)
     o.apply(read("PreToolUse", "old", at: 25), now: 2.1)
     check(o.status(of: o.sessions["s1"]!, now: 2.2) == .replyReady, "E04/E07 stale request cannot reopen a finished turn")
-    check(Narrator().narrate(.replyReady, session: o.sessions["s1"]!, showProject: false).title == "Antwort fertig", "E07 Stop means reply ready, not project done")
+    check(Narrator().narrate(.replyReady, session: o.sessions["s1"]!).title == "Done", "E07 Stop means reply ready, not project done")
 
     o.apply(hook("SessionEnd", at: 40), now: 3)
     o.apply(read("PreToolUse", "zombie", at: 41), now: 3.1)
@@ -88,10 +88,10 @@ do {
     var st = SessionStore()
     st.apply(read("PreToolUse", "h", at: 80), now: 0)
     if case .stale = st.status(of: st.sessions["s1"]!, now: 500) { check(true, "E09 silent call becomes stale") } else { check(false, "E09 silent call becomes stale") }
-    let n = Narrator().narrate(st.status(of: st.sessions["s1"]!, now: 1), session: st.sessions["s1"]!, showProject: false)
-    check(n.title == "Dateilesen angefordert" && n.detail == "LauncherView.swift", "narration says requested, not reading")
+    let n = Narrator().narrate(st.status(of: st.sessions["s1"]!, now: 1), session: st.sessions["s1"]!)
+    check(n.title == "Reading" && n.detail == "LauncherView.swift", "narration names the requested read")
     st.apply(read("PostToolUse", "h", at: 81), now: 2)
-    check(Narrator().narrate(.thinking, session: st.sessions["s1"]!, showProject: true).title == "Datei gelesen", "narration confirms read only after result")
+    check(Narrator().narrate(.thinking, session: st.sessions["s1"]!).title == "Thinking", "narration stops claiming a read after its result")
 
     var ten = SessionStore()
     for i in 0..<10 {

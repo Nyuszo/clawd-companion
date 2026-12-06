@@ -93,8 +93,8 @@ struct AppearancePicker: View {
     @ObservedObject var prefs: Preferences
     var body: some View {
         HStack(spacing: 2) {
-            option(.light, "sun.max.fill", prefs.t("Hell", "Light", "Világos"))
-            option(.dark, "moon.fill", prefs.t("Dunkel", "Dark", "Sötét"))
+            option(.light, "sun.max.fill", "Light")
+            option(.dark, "moon.fill", "Dark")
             option(.system, "circle.lefthalf.filled", "System")
         }
         .padding(3)

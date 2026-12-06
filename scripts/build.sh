@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${CLAWD_BUILD_DIR:-$ROOT/.build}"
 DIST="$ROOT/dist"
 APP="$DIST/Clawd Companion.app"
-VERSION="3.1.0"
+VERSION="3.2.0"
 
 cd "$ROOT"
 swift build -c release --scratch-path "$BUILD"
@@ -41,7 +41,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>Inoffizielles privates Projekt. Nicht von Anthropic.</string>
+  <key>NSHumanReadableCopyright</key><string>Unofficial fan project. Not by Anthropic.</string>
 </dict></plist>
 PLIST
 
@@ -54,7 +54,7 @@ STAGE="$DIST/work/dmg"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-cp "$ROOT/README.md" "$STAGE/LIESMICH.md"
+cp "$ROOT/README.md" "$STAGE/README.md"
 cp "$ROOT/scripts/uninstall.sh" "$STAGE/"
 hdiutil create -quiet -volname "Clawd Companion" -srcfolder "$STAGE" -ov -format UDZO "$DIST/Clawd-Companion-$VERSION.dmg"
 hdiutil verify -quiet "$DIST/Clawd-Companion-$VERSION.dmg"

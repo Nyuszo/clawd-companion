@@ -90,6 +90,9 @@ final class PetController: NSObject {
     private var hoverSince: Double?
     private var leftSince: Double?
     private var barShown = false
+    private var propShown = false
+    /// Bubble width the current position was computed for.
+    private var laidOutWidth: CGFloat = 0
     private var clickUntil = 0.0
     private var suspended = false
     private(set) var visible = true
@@ -108,7 +111,7 @@ final class PetController: NSObject {
         bubblePanel.contentView = bubbleHost
         barHost = ClickThroughHostingView(rootView: makeBar())
         barPanel.contentView = barHost
-        bubble.onTap = { [weak self] in self?.bubble.expanded.toggle(); self?.layoutPanels() }
+        bubblePanel.ignoresMouseEvents = true
 
         petView.onDragStart = { [weak self] in self?.dragging = true; self?.model.wake(); self?.schedule(1.0 / 30) }
         petView.onDrag = { [weak self] origin in
@@ -145,8 +148,7 @@ final class PetController: NSObject {
     }
 
     private func makeBar() -> QuickBar {
-        QuickBar(prefs: prefs,
-                 activity: { [weak self] in self?.onOpenActivity?() },
+        QuickBar(activity: { [weak self] in self?.onOpenActivity?() },
                  settings: { [weak self] in self?.onOpenSettings?() })
     }
 
@@ -160,10 +162,8 @@ final class PetController: NSObject {
         let size = petSize
         petPanel.setContentSize(size)
         petView.frame = NSRect(origin: .zero, size: size)
-        petPanel.alphaValue = prefs.opacity
         let level: NSWindow.Level = prefs.alwaysOnTop ? .floating : .normal
-        var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        if prefs.showOverFullscreen { behavior.insert(.fullScreenAuxiliary) } else { behavior.insert(.fullScreenNone) }
+        let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         for p in [petPanel, bubblePanel, barPanel] {
             p.level = level
             p.collectionBehavior = behavior
@@ -280,7 +280,7 @@ final class PetController: NSObject {
         var union = false
         if barShown {
             // Figure, bar and card form one hover area including the gaps between them.
-            var area = barPanel.frame.union(frame.insetBy(dx: 20 * scale, dy: 8 * scale))
+            let area = barPanel.frame.union(frame.insetBy(dx: 20 * scale, dy: 8 * scale))
             union = area.insetBy(dx: -6, dy: -6).contains(mouse)
         }
         let hovering = overFigure || union
@@ -288,35 +288,28 @@ final class PetController: NSObject {
         if hovering {
             leftSince = nil
             if hoverSince == nil { hoverSince = now; model.wake() }
-            if !dragging && now - hoverSince! >= prefs.hoverDelayMS / 1000 { barShown = true }
+            if !dragging && now - hoverSince! >= 0.15 { barShown = true }
         } else {
             if leftSince == nil { leftSince = now }
-            if now - leftSince! > 0.45 { barShown = false; hoverSince = nil; bubble.expanded = false }
+            if now - leftSince! > 0.45 { barShown = false; hoverSince = nil }
         }
         if dragging { barShown = false }
 
         // Gaze: direction from the eye anchor to the cursor.
         let anchor = NSPoint(x: frame.midX, y: frame.maxY - 26 * scale)
-        var gx = 0.0, gy = 0.0, near = false
-        if prefs.cursorTracking {
-            let g = Gaze.direction(dx: Double(mouse.x - anchor.x), dy: Double(anchor.y - mouse.y), previousSector: &sector, proximity: prefs.proximity)
-            gx = g.x; gy = g.y
-            near = hypot(mouse.x - anchor.x, mouse.y - anchor.y) <= CGFloat(prefs.proximity)
-        }
+        let g = Gaze.direction(dx: Double(mouse.x - anchor.x), dy: Double(anchor.y - mouse.y), previousSector: &sector, proximity: 220)
+        let near = hypot(mouse.x - anchor.x, mouse.y - anchor.y) <= 220
 
         let focus = model.focus()
         var input = DirectorInput()
         input.scene = focus.scene
         input.reduceMotion = prefs.motionReduced
-        input.gazeX = gx
-        input.gazeY = gy
+        input.gazeX = g.x
+        input.gazeY = g.y
         input.cursorNear = near
         input.hovering = hovering || now < clickUntil
         input.dragging = dragging
         input.agents = focus.session?.agents.count ?? 0
-        input.idleMotion = prefs.idleMotion
-        input.props = prefs.props
-        input.speed = prefs.speed
         let pose = director.update(input, at: now)
         if pose != lastPose, let f = renderer.render(pose) {
             lastPose = pose
@@ -325,61 +318,33 @@ final class PetController: NSObject {
         }
         if !petPanel.isVisible { petPanel.orderFrontRegardless() }
 
-        slideForMiniMode(hovering: hovering || barShown || focus.scene == .permission)
-        updateBubble(focus, hovering: hovering, now: now)
+        // Re-place the bubble when a prop comes up or goes away, so it stays close.
+        if (director.prop != .none) != propShown {
+            propShown = director.prop != .none
+            layoutPanels()
+        }
+        updateBubble(focus)
         updateBar()
 
         let busy = dragging || hovering || barShown || near || (focus.scene != .idle && focus.scene != .sleep) || director.presence > 0
-        let moving = abs(petPanel.frame.minX - miniTargetX) > 1 && prefs.miniMode
-        schedule(busy || moving ? 1.0 / 30 : focus.scene == .sleep ? 0.2 : 0.1)
-    }
-
-    private var miniTargetX: CGFloat = 0
-
-    private func slideForMiniMode(hovering: Bool) {
-        guard !dragging else { return }
-        var target = home.x
-        if prefs.miniMode && !hovering {
-            let area = screen(for: home).visibleFrame
-            // Leave roughly 40 % of the figure peeking in from the nearest edge.
-            if home.x + petSize.width / 2 > area.midX { target = area.maxX - 44 * scale }
-            else { target = area.minX - petSize.width + 44 * scale }
-        }
-        miniTargetX = target
-        let current = petPanel.frame.origin.x
-        if abs(current - target) < 0.5 { return }
-        let next = prefs.motionReduced || abs(current - target) < 2 ? target : current + (target - current) * 0.3
-        petPanel.setFrameOrigin(NSPoint(x: next, y: home.y))
+        schedule(busy ? 1.0 / 30 : focus.scene == .sleep ? 0.2 : 0.1)
     }
 
     // MARK: Bubble and quick bar
 
-    private func updateBubble(_ focus: AppModel.Focus, hovering: Bool, now: Double) {
-        var show = false
-        if let n = focus.narration {
-            switch prefs.bubbleMode {
-            case .always: show = true
-            case .work: show = n.isWork || n.important
-            case .hover: show = hovering || barShown
-            case .important: show = n.important
-            case .off: show = false
-            }
-            if prefs.quiet && !n.important { show = false }
-            if prefs.miniMode && !barShown && !n.important { show = false }
-        }
-        if dragging { show = false }
-
+    private func updateBubble(_ focus: AppModel.Focus) {
         let n = focus.narration
-        var age: String?
-        if let s = focus.session { age = prefs.narrator.age(now - s.lastSeen) }
-        if n == nil { show = false }
-        let title = n?.title ?? ""
-        let changed = bubble.update(title: title, detail: n?.detail, age: age, important: n?.important ?? false)
+        let show = !dragging && prefs.showBubble && (n.map { $0.isWork || $0.important } ?? false)
+        let changed = bubble.update(title: n?.title ?? "", detail: n?.detail, important: n?.important ?? false)
         if show {
             let wasHidden = !bubblePanel.isVisible
-            if changed || wasHidden { layoutPanels() }
+            if changed || wasHidden {
+                layoutPanels()
+                petView.setAccessibilityLabel([n?.title, n?.detail].compactMap { $0 }.joined(separator: ", "))
+            }
             if wasHidden { bubblePanel.orderFrontRegardless() }
-            if changed || wasHidden { petView.setAccessibilityLabel([title, n?.detail].compactMap { $0 }.joined(separator: ", ")) }
+            // SwiftUI settles its size a moment later; centre again once it has.
+            if abs(bubblePanel.frame.width - laidOutWidth) > 0.5 || abs(bubbleHost.fittingSize.width - laidOutWidth) > 0.5 { layoutPanels() }
         } else if bubblePanel.isVisible {
             bubblePanel.orderOut(nil)
         }
@@ -388,13 +353,14 @@ final class PetController: NSObject {
     private func updateBar() {
         if barShown {
             if !barPanel.isVisible {
-                layoutPanels()
                 barPanel.alphaValue = 0
                 barPanel.orderFrontRegardless()
                 barPanel.animator().alphaValue = 1
+                layoutPanels()
             }
         } else if barPanel.isVisible {
             barPanel.orderOut(nil)
+            layoutPanels()
         }
     }
 
@@ -403,31 +369,27 @@ final class PetController: NSObject {
         let area = screen(for: pet.origin).visibleFrame
         let barSize = barHost.fittingSize
         barPanel.setContentSize(barSize)
+        bubbleHost.layoutSubtreeIfNeeded()
         let bubbleSize = bubbleHost.fittingSize
+        laidOutWidth = bubbleSize.width
         bubblePanel.setContentSize(bubbleSize)
 
-        let figureBottom = pet.minY + (80 - 78) * scale
+        // Measured from what is drawn, not from the transparent window: head at row 12,
+        // feet at row 57, or row 72 while something is held in front.
+        let figureTop = pet.maxY - 12 * scale
+        let figureBottom = pet.maxY - (propShown ? 72 : 57) * scale
         let barBelow = figureBottom - barSize.height - 2 >= area.minY
-        let barY = barBelow ? figureBottom - barSize.height - 2 : pet.maxY - 8 * scale
+        let barY = barBelow ? figureBottom - barSize.height - 2 : figureTop + 2
         barPanel.setFrameOrigin(NSPoint(x: fit(pet.midX - barSize.width / 2, barSize.width, area), y: barY))
 
-        let aboveY = barBelow ? pet.maxY - 6 * scale : barY + barSize.height + 4
-        let belowY = (barBelow ? barY : figureBottom) - bubbleSize.height - 4
-        var above: Bool
-        switch prefs.bubblePlacement {
-        case .above: above = true
-        case .below: above = false
-        case .auto: above = aboveY + bubbleSize.height <= area.maxY
-        }
-        let y = min(max(above ? aboveY : belowY, area.minY), area.maxY - bubbleSize.height)
+        // The bar only takes up room while it is actually visible.
+        let aboveY = !barBelow && barShown ? barY + barSize.height : figureTop
+        let belowY = (barBelow && barShown ? barY : figureBottom) - bubbleSize.height
+        let above = aboveY + bubbleSize.height <= area.maxY
         bubble.pointsDown = above
-        var x = fit(pet.midX - bubbleSize.width / 2, bubbleSize.width, area)
-        // If clamping would cover the figure, move the bubble to the side.
-        let frame = NSRect(x: x, y: y, width: bubbleSize.width, height: bubbleSize.height)
-        if frame.intersects(pet.insetBy(dx: 18 * scale, dy: 14 * scale)) {
-            x = pet.midX > area.midX ? pet.minX - bubbleSize.width : pet.maxX
-        }
-        bubblePanel.setFrameOrigin(NSPoint(x: fit(x, bubbleSize.width, area), y: y))
+        bubblePanel.setContentSize(bubbleSize)
+        let y = min(max(above ? aboveY : belowY, area.minY), area.maxY - bubbleSize.height)
+        bubblePanel.setFrameOrigin(NSPoint(x: fit(pet.midX - bubbleSize.width / 2, bubbleSize.width, area), y: y))
     }
 
     private func fit(_ x: CGFloat, _ width: CGFloat, _ area: NSRect) -> CGFloat {

@@ -36,7 +36,7 @@ func TestNothingPrivateLeavesTheHook(t *testing.T) {
 	if e2.Target != "notes.md" || e3.Target != "example.com" {
 		t.Errorf("targets: %q %q", e2.Target, e3.Target)
 	}
-	if got := safeName("/x/.ssh/config"); got != "geschuetzte Datei" {
+	if got := safeName("/x/.ssh/config"); got != "protected file" {
 		t.Errorf("ssh file shown as %q", got)
 	}
 	if _, ok := Normalize([]byte(`{"hook_event_name":"Nope","session_id":"s"}`)); ok {
@@ -96,7 +96,7 @@ func TestEverySceneHasFrames(t *testing.T) {
 	// optional picture for visual review
 	if out := os.Getenv("PET_PREVIEW"); out != "" {
 		start := time.Now()
-		v := View{Scene: "write", Since: "write", Title: "Schreibt", Detail: "Edit: Einstellungen.swift"}
+		v := View{Scene: "write", Since: "write", Title: "Writing", Detail: "SettingsView.swift"}
 		p.Frame(v, start, false, 0, 0)
 		f, _ := os.Create(out)
 		defer f.Close()

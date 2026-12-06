@@ -1,76 +1,47 @@
-# Clawd Companion 3.1
+# Clawd Companion
 
-Ein kleines Desktop-Pet, das zeigt, was Claude Code gerade tut. **Inoffizielles Fanprojekt, nicht von Anthropic** und nicht von Anthropic geprüft oder unterstützt. „Claude“ ist eine Marke von Anthropic.
+A small desktop pet that shows what Claude Code is doing.
 
-## Downloads
-| System | Datei | Stand |
+> **Made with AI.** The code, graphics and documentation of this project were written by an AI (Claude, using Claude Code) following the owner's instructions. It has not been reviewed independently.
+>
+> **Unofficial fan project.** Not made, reviewed or supported by Anthropic. "Claude" is a trademark of Anthropic.
+
+![The pet typing](docs/typing.gif)
+
+## Download
+Get the files from the [latest release](https://github.com/Nyuszo/clawd-companion/releases/latest).
+
+| System | File | Status |
 |---|---|---|
-| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.1.0.dmg` | auf einem Mac getestet |
-| Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **ungetestet**, weniger Funktionen |
-| Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **ungetestet**, weniger Funktionen |
+| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.2.0.dmg` | built and tested on one Mac |
+| Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features |
+| Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features |
 
-Anleitung und Unterschiede für Windows und Linux: [ports/README.md](ports/README.md). Die Anleitung unten gilt für macOS.
+For Windows and Linux see [ports/README.md](ports/README.md).
 
-## Warum Windows, macOS oder Virenscanner warnen können
-Die Downloads sind **nicht mit einem kostenpflichtigen Entwicklerzertifikat signiert** und nicht von Apple notarisiert. Windows SmartScreen („Der Computer wurde durch Windows geschützt“), macOS Gatekeeper („kann nicht geöffnet werden“) und manche Virenscanner warnen deshalb vor unbekannten, unsignierten Programmen. Die Warnung bedeutet: Der Herausgeber ist nicht bestätigt. Sie ist kein Fund einer Schadsoftware, aber auch kein Freispruch. Niemand Unabhängiges hat dieses Projekt geprüft, deshalb versprechen wir keine Sicherheit, sondern zeigen, wie du selbst nachsehen kannst:
+## Use it on macOS
+1. Drag the app into Applications and start it. A paw appears in the menu bar.
+2. Open **Settings** and click **Connect** (it shows the exact change first and makes a backup).
+3. Use Claude Code as usual.
 
-- **Quellcode lesen.** Er ist vollständig hier. Keine Fremdbibliotheken, keine Netzwerkverbindungen im Code, nur ein lokaler Socket. Details: [docs/SECURITY_PRIVACY.md](docs/SECURITY_PRIVACY.md).
-- **Prüfsumme vergleichen** mit `SHA256SUMS.txt` aus dem Release: `shasum -a 256 <Datei>` (macOS), `sha256sum <Datei>` (Linux), `Get-FileHash <Datei>` (Windows). Das zeigt nur, dass die Datei unverändert ist.
-- **Selbst bauen:** `scripts/build.sh` (macOS) bzw. `ports/build.sh` (Windows/Linux).
+Hover over the pet for Activity, Open Claude and Settings. Drag it anywhere. Double-click opens Claude.
 
-Wenn du den Download trotzdem starten willst: macOS unter Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“, Windows über „Weitere Informationen“ → „Trotzdem ausführen“. Schalte dafür weder Virenscanner noch Gatekeeper ab. Meldet ein Scanner einen konkreten Schädling, führe die Datei nicht aus und eröffne ein Issue.
-
-## Erste Schritte
-1. App starten (`~/Applications/Clawd Companion.app`). Das Pet erscheint unten rechts, in der Menüleiste eine Pfote.
-2. **Ereignisse aktivieren:** Einstellungen → Integration → *Aktivieren …* (zeigt vorher die genaue Änderung). Ohne diesen Schritt zeigt das Pet keine Claude-Aktivität.
-3. Claude Code normal benutzen. Bereits offene Sitzungen übernehmen die Änderung in der Regel automatisch.
-
-## Bedienung
-| Aktion | Wirkung |
-|---|---|
-| Maus in die Nähe | Augen folgen dem Zeiger |
-| Hover | kleiner Hüpfer, Schnellleiste |
-| Ziehen | verschieben, rastet am Rand ein, Position wird gespeichert |
-| Doppelklick | Claude öffnen |
-| Rechtsklick / Menüleiste | Menü |
-| ⌃⌥⌘C | Pet ein-/ausblenden |
-
-Aussehen: Dunkelmodus (Standard), hell oder System, in den Einstellungen, im Activity Center oder in der Menüleiste. Die schwarze Umrandung der Figur ist abschaltbar.
-
-Schnellleiste: neuer Chat (`claude://claude.ai/new`), Activity Center, Claude öffnen, mehr (neue Code-Sitzung, Ruhemodus, Mini-Modus, Einstellungen).
-
-## Befehle
-Deinstallieren (entfernt nur eigene Hooks und Dateien, beliebig oft ausführbar):
-
+## Uninstall
 ```bash
 "$HOME/Library/Application Support/ClawdCompanion/uninstall.sh"
 ```
+Add `--purge` to also delete settings and backups.
 
-Mit `--purge` werden auch Einstellungen und Sicherungen entfernt.
+## Why Windows, macOS or antivirus may warn you
+The downloads are **not signed with a developer certificate** and not notarized by Apple, so SmartScreen, Gatekeeper and some scanners warn about unknown unsigned programs. The warning means the publisher is not verified. It is not a malware finding, and it is not a clean bill of health either. Nobody independent has audited this project, so check for yourself:
 
-Hooks ansehen, prüfen, entfernen:
+- **Read the source.** It is all here: no third-party libraries and no network connections in the code, only a local socket. See [docs/SECURITY_PRIVACY.md](docs/SECURITY_PRIVACY.md).
+- **Compare checksums** with `SHA256SUMS.txt` from the release: `shasum -a 256 <file>` (macOS), `sha256sum <file>` (Linux), `Get-FileHash <file>` (Windows). This only shows the file is unchanged.
+- **Build it yourself:** `scripts/build.sh` (macOS) or `ports/build.sh` (Windows/Linux).
 
-```bash
-"$HOME/Library/Application Support/ClawdCompanion/bin/clawd-hook" config preview
-```
+To run it anyway: on macOS use System Settings → Privacy & Security → "Open Anyway", on Windows "More info" → "Run anyway". Do not switch off your antivirus or Gatekeeper. If a scanner names a specific threat, do not run the file and open an issue.
 
-```bash
-"$HOME/Library/Application Support/ClawdCompanion/bin/clawd-hook" config status
-```
-
-```bash
-"$HOME/Library/Application Support/ClawdCompanion/bin/clawd-hook" config uninstall
-```
-
-Aus dem Quellcode: `scripts/build.sh`, `scripts/install.sh`, `scripts/reset.sh`.
-
-Demo mit klar markierten Beispieldaten (vorher die laufende App beenden):
-
-```bash
-open -n -a "Clawd Companion" --args --demo
-```
-
-## Grenzen
-- Nur lokale Claude-Code-Sitzungen (Terminal, Desktop-Code-Tab, IDE). Normaler Chat, Cloud-Sitzungen, Computer-Use-Ziele, Voice und Nutzungslimits sind nicht angebunden.
-- Die Animationen sind Symbole. Das Pet weiß nicht, welche Zeile Claude liest oder wohin Claude „schaut“.
-- Ad-hoc signiert, nicht notarisiert (siehe oben zu Warnmeldungen).
+## Limits
+- Only local Claude Code sessions (terminal, desktop Code tab, IDE). Normal chat and cloud sessions are not connected.
+- The animations are symbols. The pet does not know which line Claude is reading.
+- No license has been chosen yet.

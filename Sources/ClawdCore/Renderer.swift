@@ -179,8 +179,10 @@ public struct PetRenderer {
         }
 
         // Body: stepped symmetrical corners, 47 x 36 source pixels.
+        // Squash widens and lowers the body, stretch does the opposite; the feet stay put.
+        let q = p.squash
         func slab(_ half: Double, _ top: Double, _ bottom: Double, _ col: UInt32) {
-            pen.rect(cx - half, y + top, half * 2, bottom - top, col)
+            pen.rect(cx - half - q, y + top + q, (half + q) * 2, bottom - top - q, col)
         }
         slab(17.5, -18, 18, c.shade)
         slab(21.5, -16, 16, c.shade)
@@ -188,27 +190,16 @@ public struct PetRenderer {
         slab(17.5, -18, 16, c.body)
         slab(21.5, -16, 14, c.body)
         slab(23.5, -12, 10, c.body)
-        pen.rect(cx - 16.5, y - 17, 33, 1.5, c.light)
-        pen.rect(cx - 19.5, y - 15.5, 2.5, 1.5, c.light)
-        pen.rect(cx + 17, y - 15.5, 2.5, 1.5, c.light)
+        pen.rect(cx - 16.5, y - 17 + q, 33, 1.5, c.light)
+        pen.rect(cx - 19.5, y - 15.5 + q, 2.5, 1.5, c.light)
+        pen.rect(cx + 17, y - 15.5 + q, 2.5, 1.5, c.light)
         pen.rect(cx - 19.5, y + 6, 4, 2, c.light)
         pen.rect(cx + 15.5, y + 6, 4, 2, c.light)
-
-        if p.chin && p.prop == .none && !reaching(p) {
-            // Thinking: the right arm bends up and a small fist rests under the face.
-            let shape = [(cx + 22, y + 1), (cx + 29, y + 5), (cx + 28, y + 12), (cx + 14, y + 12), (cx + 13, y + 7), (cx + 22, y + 7)]
-            pen.poly(shape, c.body)
-            pen.line(shape + [shape[0]], C.outline, 1)
-            pen.rect(cx + 8, y + 5, 8, 8, C.outline)
-            pen.rect(cx + 9, y + 6, 6, 6, c.body)
-            pen.rect(cx + 9, y + 6, 6, 1, c.light)
-            for i in 1..<3 { pen.rect(cx + 9, y + 6 + Double(i) * 2, 3.5, 0.5, c.shade) }
-        }
 
         // Eyes with an independent eyelid.
         for dx in [-10.0, 10.0] {
             let ex = cx + dx + p.eyeX
-            let ey = y - 9 + p.eyeY
+            let ey = y - 9 + p.eyeY + p.squash
             if p.eyes == .happy {
                 pen.rect(ex - 3, ey + 2, 6, 2, C.eye)
                 pen.rect(ex - 3, ey + 4, 2, 3, C.eye)
@@ -223,82 +214,58 @@ public struct PetRenderer {
                 pen.rect(ex - 2.5, ey + cut, 5, 8 - cut, C.eye)
             }
         }
+
+        // Thinking: one paw rests under the face and taps now and then.
+        if p.chin && p.prop == .none {
+            paw(pen, x: cx + 11, y: y + 7 - Double(p.chinTap))
+        }
     }
 
     // MARK: - Props (centred in front of the body)
 
-    /// True while both arms are bent forward to hold or operate something.
+    /// True while both paws are busy holding or operating something.
     private func reaching(_ p: Pose) -> Bool {
-        p.presence > 0.2 && [.book, .sheet, .twoSheets, .laptop, .blocks].contains(p.prop)
+        p.presence > 0 && [.book, .sheet, .twoSheets, .laptop, .blocks].contains(p.prop)
     }
 
+    /// Raised arm: one stubby nub with a rounded paw on top.
     private func raisedArm(_ pen: Pen, side: Double, y: Double, tilt: Int) {
         let c = Palette.of(theme)
         let cx = Self.cx
+        let out = Double(tilt) * 2
         func m(_ from: Double, _ w: Double, _ yy: Double, _ h: Double, _ col: UInt32) {
             pen.rect(side < 0 ? cx - from - w : cx + from, yy, w, h, col)
         }
-        let out = Double(tilt) * 2
-        m(23.5, 5, y - 8, 11, c.body)
-        m(25 + out / 2, 5, y - 14, 8, c.body)
-        m(25 + out, 6, y - 19, 6, c.body)
-        for finger in 0..<3 { m(25 + out + Double(finger) * 2.5, 1.5, y - 21, 2.5, c.body) }
-        m(23.5, 5, y + 2, 1.5, c.shade)
+        m(22, 7, y - 6, 8, c.body)
+        m(24 + out / 2, 6, y - 11, 7, c.body)
+        paw(pen, x: cx + side * (28 + out), y: y - 13)
     }
 
-    /// Short, stubby bent arm that sits low on the side of the body and ends at the wrist. Mirrored.
-    private func arm(_ pen: Pen, side: Double, wristX: Double, wristY: Double) {
+    /// The only hand shape: a soft rounded paw, the same everywhere. `x`, `y` is its centre.
+    private func paw(_ pen: Pen, x: Double, y: Double, squash: Double = 0) {
         let c = Palette.of(theme)
-        let cx = Self.cx
-        let top = wristY - 13
-        let inner = abs(wristX - cx)
-        let elbow = max(25.5, inner + 4)
-        func x(_ d: Double) -> Double { cx + side * d }
-        let shape = [(x(19), top), (x(elbow - 1), top + 1), (x(elbow + 0.5), top + 5), (x(elbow), wristY + 1), (x(elbow - 3), wristY + 4),
-                     (x(inner - 1), wristY + 3), (x(inner), wristY - 1), (x(elbow - 5), wristY - 3), (x(19), top + 7)]
-        pen.poly(shape, c.body)
-        pen.line([(x(elbow), wristY + 1), (x(elbow - 3), wristY + 3), (x(inner), wristY + 3)], c.shade, 1.5)
-        pen.line(shape + [shape[0]], C.outline, 1)
-        pen.line([(x(20), top + 1), (x(elbow - 1.5), top + 2)], c.light, 1)
+        let w = 10 + squash, h = 8 - squash
+        let left = x - w / 2, top = y - h / 2 + squash / 2
+        pen.rect(left + 1, top - 1, w - 2, h + 2, C.outline)
+        pen.rect(left - 1, top + 1, w + 2, h - 2, C.outline)
+        pen.rect(left, top, w, h, C.outline)
+        pen.rect(left + 1, top, w - 2, h, c.body)
+        pen.rect(left, top + 1, w, h - 2, c.body)
+        pen.rect(left + 2, top, w - 4, 1, c.light)
+        pen.rect(left + 1, top + h - 1.5, w - 2, 1.5, c.shade)
     }
 
-    /// Typing hand seen from the front: rounded palm and three separate fingers that strike the keys.
-    private func typingHand(_ pen: Pen, x: Double, y: Double, mirrored: Bool, pressed: Int) {
-        let c = Palette.of(theme)
-        pen.rect(x - 5, y - 1, 10, 6, C.outline)
-        pen.rect(x - 4, y, 8, 4, c.body)
-        pen.rect(x - 3, y, 6, 1, c.light)
-        for i in 0..<3 {
-            let finger = mirrored ? 2 - i : i
-            let down = finger == pressed
-            let fx = x - 4.5 + Double(i) * 3.25
-            let len = down ? 4.0 : 2.5
-            pen.rect(fx - 0.5, y + 3.5, 3.5, len + 0.5, C.outline)
-            pen.rect(fx, y + 3, 2.5, len, down ? c.light : c.body)
-        }
-        // Thumb points inward.
-        pen.rect(mirrored ? x - 6.5 : x + 4, y + 1, 2.5, 2.5, c.body)
-    }
-
-    /// Hand gripping an edge: fingers behind, thumb on top of the page.
-    private func hand(_ pen: Pen, _ x: Double, _ y: Double) {
-        let c = Palette.of(theme)
-        pen.rect(x - 1, y - 1, 7, 8, C.outline)
-        pen.rect(x, y, 5, 6, c.body)
-        pen.rect(x, y, 5, 1, c.light)
-        let thumbX = x + 2.5 < Self.cx ? x + 3.5 : x - 1.5
-        pen.rect(thumbX, y + 1.5, 3, 2.5, c.body)
-        pen.rect(x, y + 3.5, 3.5, 0.5, c.shade)
-        pen.rect(x, y + 5, 5, 1, c.shade)
+    /// A paw that travels from the side of the body to its target as the item comes up.
+    private func reachingPaw(_ pen: Pen, _ p: Pose, side: Double, x: Double, y: Double, squash: Double = 0) {
+        let t = min(1, p.presence / 0.55)
+        let k = t * t * (3 - 2 * t)
+        let fromX = Self.cx + side * 26, fromY = Self.cy + p.bodyDY + 3
+        // The small arc keeps the movement from looking like a slide.
+        paw(pen, x: fromX + (x - fromX) * k, y: fromY + (y - fromY) * k - sin(.pi * k) * 3, squash: squash)
     }
 
     private func drawProp(_ pen: Pen, _ p: Pose) {
         guard p.prop != .none, p.presence > 0 else { return }
-        // Arms for held items are drawn behind the item; the hands come on top.
-        if reaching(p) && p.prop != .laptop {
-            let half: Double = p.prop == .twoSheets ? 25 : p.prop == .blocks ? 23 : p.prop == .sheet ? 14 : 20
-            for side in [-1.0, 1.0] { arm(pen, side: side, wristX: Self.cx + side * half, wristY: 58) }
-        }
         switch p.prop {
         case .book: drawBook(pen, p)
         case .sheet: drawSheet(pen, p, x: Self.cx - 13, y: 43, active: p.readLine, scroll: p.tick); sheetHands(pen, p, half: 13)
@@ -315,9 +282,8 @@ public struct PetRenderer {
     }
 
     private func sheetHands(_ pen: Pen, _ p: Pose, half: Double) {
-        let y = 58 + (1 - p.presence) * 10
-        hand(pen, Self.cx - half - 3, y)
-        hand(pen, Self.cx + half - 2, y)
+        let y = 60 + (1 - p.presence) * 10
+        for side in [-1.0, 1.0] { reachingPaw(pen, p, side: side, x: Self.cx + side * half, y: y) }
     }
 
     private func drawBook(_ pen: Pen, _ p: Pose) {
@@ -338,7 +304,8 @@ public struct PetRenderer {
             pen.rect(cx + 7.5, top - 1, 1.5, h - 2, C.paper2)
             pen.rect(cx - 2, top + 5, 7, 1.5, C.gold)
             pen.rect(cx - 2, top + 8, 5, 1, C.gold)
-            hand(pen, cx - 13, top + 10); hand(pen, cx + 8, top + 10)
+            reachingPaw(pen, p, side: -1, x: cx - 10, y: top + 11)
+            reachingPaw(pen, p, side: 1, x: cx + 10, y: top + 11)
             return
         }
 
@@ -386,16 +353,17 @@ public struct PetRenderer {
             }
         }
 
-        // Hands hold the lower outer corners; the right one lifts the page while turning.
+        // Paws hold the lower outer corners; the right one follows the page while it turns.
         let left = hinge - w * o
-        hand(pen, o > 0.9 ? left - 3 : min(tip, hinge) - 2, top + 10 - dip * 0.5)
-        if let u = p.pageTurn, u < 0.45 {
-            let reachUp = min(1, u / 0.2)
-            let follow = max(0, (u - 0.2) / 0.25)
-            hand(pen, hinge + w - 3 - follow * 8, top + 10 - dip * 0.5 - reachUp * 13 - follow * 3)
-        } else {
-            hand(pen, hinge + w - 2, top + 10 - dip * 0.5)
+        let holdY = top + 13 - dip * 0.5
+        reachingPaw(pen, p, side: -1, x: o > 0.9 ? left + 1 : min(tip, hinge) + 1, y: holdY)
+        var rightX = hinge + w - 1, rightY = holdY
+        if let u = p.pageTurn, u < 0.6 {
+            let lift = sin(.pi * u / 0.6)
+            rightX -= lift * 9
+            rightY -= lift * 13
         }
+        reachingPaw(pen, p, side: 1, x: rightX, y: rightY)
     }
 
     private func pageLines(_ pen: Pen, _ p: Pose, hinge: Double, w: Double, top: Double, dip: Double, side: Double, visible: Bool) {
@@ -436,78 +404,62 @@ public struct PetRenderer {
         }
     }
 
+    /// Seen from the front, so the lid's back faces the viewer and the pet looks at the screen behind it.
     private func drawLaptop(_ pen: Pen, _ p: Pose) {
         let cx = Self.cx
         let rise = p.presence
-        let base = 63.0 + (1 - min(1, rise * 2)) * 6
-        let height = (2 + 22 * max(0, rise - 0.15) / 0.85).rounded()
+        let base = 66.0 + (1 - min(1, rise * 2)) * 6
+        let height = (2 + 20 * max(0, rise - 0.15) / 0.85).rounded()
         let top = base - height
-        pen.rect(cx - 23, top - 1, 46, height + 1, C.outline)
-        pen.rect(cx - 22, top, 44, height, C.laptop)
-        if height > 8 {
-            let sy = top + 2, sh = height - 4
-            pen.rect(cx - 20, sy, 40, sh, C.screen)
-            let x = cx - 17
-            func row(_ k: Int, _ offset: Double, _ len: Double, _ col: UInt32) {
-                let ry = sy + 3 + Double(k) * 4
-                if ry + 1.5 < sy + sh { pen.rect(x + offset, ry, min(len, 34 - offset), 1.5, col) }
-            }
-            switch p.screen {
-            case .code:
-                // Lines grow as the symbolic typing goes on, then scroll up.
-                let typed = p.tick % 60
-                let widths = [18.0, 24, 12, 21, 15, 26, 10, 19]
-                let current = typed / 8
-                for k in 0..<4 {
-                    let line = current - 3 + k + (current < 3 ? 3 - current : 0)
-                    if line > current || line < 0 { continue }
-                    let full = widths[line % 8]
-                    let indent = Double(line % 3) * 3
-                    let len = line == current ? min(full, Double(typed % 8 + 1) * full / 8) : full
-                    row(k, indent, len, line % 4 == 1 ? C.gold : C.blue)
-                    if line == current && p.cursorOn { pen.rect(x + indent + len + 1, sy + 2 + Double(k) * 4, 2, 3, C.paper) }
-                }
-            case .terminal:
-                for k in 0..<4 {
-                    let n = (p.tick + k) % 7
-                    pen.rect(x, sy + 3 + Double(k) * 4, 2, 1.5, C.paper2)
-                    row(k, 4, [12.0, 22, 9, 18, 26, 14, 7][n], C.green)
-                }
-                if p.cursorOn { pen.rect(x + 4, sy + sh - 4, 3, 2.5, C.paper) }
-            case .test:
-                for k in 0..<3 { row(k, 0, [20.0, 13, 24][k], C.green) }
-                // Indeterminate indicator, deliberately not a percentage.
-                let travel = Double(p.tick % 40) / 40
-                let pos = travel < 0.5 ? travel * 2 : 2 - travel * 2
-                pen.rect(x, sy + sh - 4, 34, 2, C.ink)
-                pen.rect(x + pos * 24, sy + sh - 4, 10, 2, C.green)
-            case .browser:
-                pen.rect(cx - 20, sy, 40, 4, C.paper2)
-                pen.rect(cx - 18, sy + 1, 2, 2, C.red); pen.rect(cx - 15, sy + 1, 2, 2, C.gold)
-                pen.rect(cx - 9, sy + 1, 24, 2, C.paper)
-                let shift = Double(p.tick % 3) * 2
-                pen.rect(x, sy + 7, 12, 9 - shift, C.blue)
-                for k in 0..<3 {
-                    let ry = sy + 8 + Double(k) * 4 - shift / 2
-                    pen.rect(x + 15, ry, [18.0, 14, 17][(k + p.tick) % 3], 1.5, k == 0 ? C.paper : C.paper2)
-                }
+        pen.rect(cx - 19, top - 1, 38, height + 1, C.outline)
+        pen.rect(cx - 20, top, 40, height, C.outline)
+        pen.rect(cx - 19, top, 38, height, C.laptop)
+        pen.rect(cx - 18, top + 1, 36, 1, C.laptopLight)
+        if height > 14 { lidSymbol(pen, p, top: top + height / 2 - 5) }
+        // Flat base in front of the lid.
+        pen.rect(cx - 25, base - 0.5, 50, 6, C.outline)
+        pen.rect(cx - 24, base, 48, 3, C.laptopLight)
+        pen.rect(cx - 24, base + 3, 48, 1.5, C.laptop)
+        pen.rect(cx - 5, base, 10, 1, C.laptop)
+        for (side, down) in [(-1.0, p.leftKey), (1.0, p.rightKey)] {
+            let x = cx + side * 25
+            reachingPaw(pen, p, side: side, x: x, y: base - 5 + down * 4, squash: down * 2)
+            if down > 0 && rise >= 1 {
+                // Two little sparks where the paw hits the keys.
+                pen.rect(x + side * 8, base - 3, 2, 2, C.gold)
+                pen.rect(x + side * 6, base - 7, 2, 2, C.paper)
             }
         }
-        // Keyboard deck.
-        pen.rect(cx - 27, base - 0.5, 54, 10, C.outline)
-        pen.rect(cx - 26, base, 52, 7, C.paper2)
-        pen.rect(cx - 26, base + 7, 52, 1.5, C.laptopLight)
-        for row in 0..<2 {
-            for key in 0..<14 {
-                pen.rect(cx - 23.25 + Double(key) * 3.5, base + 1.5 + Double(row) * 2.5, 1.5, 1, C.laptopLight)
+    }
+
+    /// Small glowing sign on the lid that tells the kind of work apart.
+    private func lidSymbol(_ pen: Pen, _ p: Pose, top: Double) {
+        let cx = Self.cx
+        switch p.screen {
+        case .code:
+            // Three short lines that fill up while typing.
+            let step = p.tick % 12
+            for k in 0..<3 {
+                let full = [14.0, 10, 12][k]
+                let len = min(full, max(0, Double(step - k * 3) + 1) * full / 3)
+                pen.rect(cx - 7, top + 1 + Double(k) * 4, len, 2, k == 1 ? C.gold : C.blue)
             }
-        }
-        guard rise > 0.2 else { return }
-        for (side, lift, finger) in [(-1.0, p.leftKey, p.leftFinger), (1.0, p.rightKey, p.rightFinger)] {
-            let hx = cx + side * 13
-            let hy = base - 0.5 - lift * 2
-            arm(pen, side: side, wristX: cx + side * 17, wristY: hy)
-            typingHand(pen, x: hx, y: hy, mirrored: side > 0, pressed: finger)
+        case .terminal:
+            pen.line([(cx - 8, top + 1), (cx - 3, top + 5), (cx - 8, top + 9)], C.green, 2)
+            if p.cursorOn { pen.rect(cx, top + 8, 8, 2, C.green) }
+        case .test:
+            // Indeterminate bar, deliberately not a percentage.
+            let travel = Double(p.tick % 40) / 40
+            let pos = travel < 0.5 ? travel * 2 : 2 - travel * 2
+            pen.line([(cx - 4, top + 1), (cx - 1, top + 4), (cx + 5, top - 1)], C.green, 2)
+            pen.rect(cx - 10, top + 7, 20, 3, C.screen)
+            pen.rect(cx - 10 + pos * 13, top + 7, 7, 3, C.green)
+        case .browser:
+            pen.ellipse(cx - 6, top - 1, 12, 12, C.blue)
+            pen.rect(cx - 6, top + 4.5, 12, 1, C.paper)
+            let spin = [0.0, 2, 4, 2][p.tick % 4]
+            pen.rect(cx - spin - 0.5, top - 1, 1, 12, C.paper)
+            pen.rect(cx + spin - 0.5, top - 1, 1, 12, C.paper)
         }
     }
 
@@ -530,7 +482,7 @@ public struct PetRenderer {
         pen.ellipse(mx - 8, my - 8, 16, 16, C.paper)
         pen.ellipse(mx - 6, my - 6, 12, 12, C.blue, 0.92)
         pen.rect(mx - 4, my - 3, 2, 4, C.paper)
-        hand(pen, mx + 9, my + 8)
+        paw(pen, x: mx + 12.5, y: my + 12.5)
     }
 
     private func drawBlocks(_ pen: Pen, _ p: Pose) {
@@ -545,8 +497,9 @@ public struct PetRenderer {
             pen.rect(cx + s.0 + 3, s.1 - 1 + lift + drop, 2.5, 2, s.2)
             pen.rect(cx + s.0 + 7, s.1 - 1 + lift + drop, 2.5, 2, s.2)
         }
-        hand(pen, cx - 25, 62 + lift)
-        hand(pen, cx + 20, 62 + lift)
+        // The right paw sets each new block down.
+        reachingPaw(pen, p, side: -1, x: cx - 23, y: 66 + lift)
+        reachingPaw(pen, p, side: 1, x: cx + 23, y: 66 + lift - (p.tick % 2 == 0 ? 6 : 0))
     }
 
     private func drawPackets(_ pen: Pen, _ p: Pose) {

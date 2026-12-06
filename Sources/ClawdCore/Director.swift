@@ -92,6 +92,9 @@ public struct Pose: Equatable {
     public var wave: Int?
     public var chin = false
     public var cheer = false
+    /// Positive squashes the body, negative stretches it (source pixels).
+    public var squash = 0.0
+    public var chinTap = 0
     public init() {}
 }
 
@@ -216,7 +219,8 @@ public struct Director {
             if blinkStart == nil && t >= nextBlink { blinkStart = t }
             if let b = blinkStart {
                 let e = t - b
-                if e >= 0.12 { blinkStart = nil; nextBlink = t + rng.next(2.4, 6.0) }
+                // Sometimes a quick second blink follows.
+                if e >= 0.12 { blinkStart = nil; nextBlink = t + (rng.next(0, 1) < 0.2 ? 0.14 : rng.next(2.4, 6.0)) }
                 else { p.lid = e < 0.03 || e > 0.09 ? 0.5 : 1 }
             }
         }
@@ -239,7 +243,10 @@ public struct Director {
         case .idle:
             cursorFollows = input.cursorNear
             if !still && input.idleMotion {
-                p.bodyDY = sin(t * 1.9) > 0.35 ? 1 : 0
+                p.squash = sin(t * 1.9) > 0.35 ? 1 : 0
+                // A long stretch every once in a while.
+                let long = t.truncatingRemainder(dividingBy: 21)
+                if long > 17 && long < 17.9 { p.squash = long < 17.2 ? 2 : -2; p.leftArm = -2; p.rightArm = -2 }
                 // Now and then: a glance to each side, or a tapping foot.
                 let phase = t.truncatingRemainder(dividingBy: 13)
                 if !input.cursorNear && phase > 6 && phase < 7.6 { workX = phase < 6.8 ? -3 : 3 }
@@ -247,14 +254,19 @@ public struct Director {
             }
         case .sleep:
             p.lid = 1
-            p.bodyDY = 4 + (still || sin(t * 1.1) < 0.3 ? 0 : 1)
+            p.bodyDY = 4
+            p.squash = still || sin(t * 1.1) < 0 ? 0 : 2
             p.sleepZ = still ? 0 : Int(t / 0.6) % 4
         case .thinking:
             workX = still ? 0 : sin(t * 0.9) * 2
             workY = -2
             p.dots = still ? 1 : Int(t / 0.35) % 3
             p.chin = true
-            if !still { p.bodyDY = sin(t * 3) > 0.7 ? -1 : 0 }
+            if !still {
+                p.squash = sin(t * 1.6) > 0.5 ? 1 : 0
+                let beat = t.truncatingRemainder(dividingBy: 2.4)
+                p.chinTap = (beat < 0.15 || (beat > 0.3 && beat < 0.45)) ? 2 : 0
+            }
         case .read:
             updateReading(&p, input: input, t: t, dt: dt, x: &workX, y: &workY)
         case .readCode:
@@ -273,12 +285,12 @@ public struct Director {
             p.screen = .code
             let typing = still ? false : (t.truncatingRemainder(dividingBy: 3.4) < 2.6)
             if typing {
-                // Hands alternate at slightly different rates; single fingers strike in a loose order.
-                let left = Int(t / 0.11), right = Int((t + 0.05) / 0.14)
-                p.leftKey = left % 4 == 3 ? 1 : 0
-                p.rightKey = right % 5 == 4 ? 1 : 0
-                p.leftFinger = left % 4 == 3 ? -1 : [0, 2, 1, 2, 0, 1, 1][left % 7]
-                p.rightFinger = right % 5 == 4 ? -1 : [2, 0, 1, 0, 2][(right * 3) % 5]
+                // Paws drum alternately: down, up, down, with a short rest now and then.
+                let beat = Int(t / 0.16)
+                let hit = [1, 0, 2, 0, 1, 0, 2, 0, 0, 2, 0, 1][beat % 12]
+                p.leftKey = hit == 1 ? 1 : 0
+                p.rightKey = hit == 2 ? 1 : 0
+                p.squash = hit != 0 && beat % 4 == 0 ? 1 : 0
             }
             workX = typing ? sin(t * 2.3) * 1.5 : 1
             workY = typing && t.truncatingRemainder(dividingBy: 1.7) > 1.2 ? 4 : 2.5
@@ -286,12 +298,17 @@ public struct Director {
             p.cursorOn = still || Int(t / 0.5) % 2 == 0
         case .terminal, .test:
             p.screen = scene == .test ? .test : .terminal
+            if !still && t.truncatingRemainder(dividingBy: 2.8) < 0.65 {
+                p.leftKey = Int(t / 0.16) % 2 == 0 ? 1 : 0
+                p.rightKey = 1 - p.leftKey
+            }
             workX = still ? 0 : sin(t * 1.3) * 2
             workY = 3
             p.tick = still ? 3 : Int(t / (scene == .test ? 0.12 : 0.4))
             p.cursorOn = still || Int(t / 0.5) % 2 == 0
         case .browser:
             p.screen = .browser
+            if !still && t.truncatingRemainder(dividingBy: 1.2) < 0.2 { p.rightKey = 1 }
             let c = still ? 0 : (t / 2.4).truncatingRemainder(dividingBy: 1)
             workX = -3 + 6 * ((c * 3).truncatingRemainder(dividingBy: 1))
             workY = 2 + (c * 3).rounded(.down) * 0.8
@@ -322,17 +339,26 @@ public struct Director {
             p.badge = .error
             // One short reaction, then a calm pose with the symbol.
             if age < 0.9 { p.eyes = .cross }
-            if !still && age < 0.25 { p.bodyDY = 1 }
+            if !still && age < 0.25 { p.squash = 3 }
+            if !still && age >= 0.25 && age < 0.9 { p.feet[0] = Int(age / 0.1) % 2 == 0 ? -1 : 0 }
             workY = 2
             p.leftArm = 3; p.rightArm = 3
         case .done:
             if age < 1.8 {
                 p.eyes = .happy
                 if !still {
-                    p.bodyDY = age < 0.6 ? -(sin(age / 0.6 * .pi) * 7).rounded() : 0
+                    // Crouch, leap, land softly, small second hop.
+                    if age < 0.14 { p.squash = 3 }
+                    else if age < 0.7 {
+                        let u = (age - 0.14) / 0.56
+                        p.bodyDY = -(sin(u * .pi) * 9).rounded()
+                        p.squash = u < 0.4 ? -3 : -1
+                        p.feet = [2, 0, 0, 2]
+                    } else if age < 0.86 { p.squash = 3 }
+                    else if age < 1.25 { p.bodyDY = -(sin((age - 0.86) / 0.39 * .pi) * 3).rounded() }
+                    else if age < 1.37 { p.squash = 1 }
                     p.confetti = min(1, age / 1.8)
-                    p.feet = age < 0.6 ? [2, 0, 0, 2] : p.feet
-                    p.cheer = true
+                    p.cheer = age >= 0.14
                 }
             }
         case .offline:
@@ -355,7 +381,8 @@ public struct Director {
             let e = (t - h) / 0.32
             if e >= 1 || still { hopStart = nil }
             else if prop == .none {
-                p.bodyDY -= (sin(e * .pi) * 3).rounded()
+                p.bodyDY -= (sin(e * .pi) * 4).rounded()
+                p.squash = e < 0.15 || e > 0.85 ? 2 : -2
                 p.leftArm -= 1; p.rightArm -= 1
             }
         }
@@ -365,6 +392,7 @@ public struct Director {
             p.feet = [-2, -3, -3, -2]
             p.leftArm = -4; p.rightArm = -4
             p.bodyDY = -2
+            p.squash = -2
             p.eyes = .normal
             p.chin = false; p.cheer = false; p.wave = nil
             wasDragging = true
@@ -374,7 +402,7 @@ public struct Director {
         }
         if let l = landStart {
             if t - l >= 0.22 { landStart = nil }
-            else { p.bodyDY = t - l < 0.11 ? 2 : 1 }
+            else { p.squash = t - l < 0.08 ? 4 : t - l < 0.15 ? -1 : 2 }
         }
 
         // Pixel alignment.

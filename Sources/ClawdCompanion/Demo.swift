@@ -14,14 +14,14 @@ final class DemoPlayer: NSObject {
     static func event(_ kind: ActivityEvent.Kind, _ tool: String? = nil, _ c: ActivityEvent.Classification? = nil,
                       _ target: String? = nil, session: String = "demo-session", id: String? = nil) -> ActivityEvent {
         var e = ActivityEvent(sessionID: session, source: .demo, kind: kind)
-        e.tool = tool; e.classification = c; e.targetSafe = target; e.toolUseID = id; e.projectAlias = "DemoProjekt"
+        e.tool = tool; e.classification = c; e.targetSafe = target; e.toolUseID = id; e.projectAlias = "DemoProject"
         return e
     }
 
     private lazy var script: [(Double, ActivityEvent)] = [
         (2, Self.event(.promptSubmitted)),
-        (3, Self.event(.toolRequested, "Read", .read, "Handbuch.md", id: "1")),
-        (14, Self.event(.toolReturned, "Read", .read, "Handbuch.md", id: "1")),
+        (3, Self.event(.toolRequested, "Read", .read, "Manual.md", id: "1")),
+        (14, Self.event(.toolReturned, "Read", .read, "Manual.md", id: "1")),
         (4, Self.event(.toolRequested, "Grep", .search, id: "2")),
         (6, Self.event(.toolReturned, "Grep", .search, id: "2")),
         (3, Self.event(.toolRequested, "Edit", .write, "SettingsView.swift", id: "3")),
@@ -58,6 +58,7 @@ enum Snapshot {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         contactSheet(dir)
         readingSequence(dir)
+        sequence(dir + "/typing.gif", scene: .write)
         icon(dir)
         panels(dir)
         print("Snapshots written to \(dir)")
@@ -89,13 +90,13 @@ enum Snapshot {
     private static func contactSheet(_ dir: String) {
         let items: [(String, Pose)] = [
             ("Idle", pose(.idle, after: 0.1)), ("Hover", pose(.idle, after: 0.8, hover: true)), ("Drag", pose(.idle, after: 0.5, drag: true)),
-            ("Buch greifen", pose(.read, after: 0.2)), ("Deckel auf", pose(.read, after: 0.55)), ("Lesen links", pose(.read, after: 1.4)),
-            ("Umblättern", turnPose(0.3)), ("Umblättern Mitte", turnPose(0.62)), ("Code-Blatt", pose(.readCode, after: 1)),
-            ("Vergleichen", pose(.compare, after: 1.3)), ("Schreiben", pose(.write, after: 2.2)), ("Suchen", pose(.search, after: 1.4)),
+            ("Pick up book", pose(.read, after: 0.2)), ("Open cover", pose(.read, after: 0.55)), ("Reading", pose(.read, after: 1.4)),
+            ("Page turn", turnPose(0.3)), ("Turning, middle", turnPose(0.62)), ("Code sheet", pose(.readCode, after: 1)),
+            ("Compare", pose(.compare, after: 1.3)), ("Writing", pose(.write, after: 2.2)), ("Search", pose(.search, after: 1.4)),
             ("Browser", pose(.browser, after: 1.5)), ("Terminal", pose(.terminal, after: 1.5)), ("Test", pose(.test, after: 1.7)),
-            ("Build", pose(.build, after: 2.1)), ("MCP", pose(.mcp, after: 1.5)), ("Agenten", pose(.agents, after: 1, agents: 5)),
-            ("Thinking", pose(.thinking, after: 1)), ("Genehmigung", pose(.permission, after: 1)), ("Fehler", pose(.error, after: 0.5)),
-            ("Fertig", pose(.done, after: 0.35)), ("Schlaf", pose(.sleep, after: 1.5)), ("Offline", pose(.offline, after: 1)),
+            ("Build", pose(.build, after: 2.1)), ("MCP", pose(.mcp, after: 1.5)), ("Agents", pose(.agents, after: 1, agents: 5)),
+            ("Thinking", pose(.thinking, after: 1)), ("Permission", pose(.permission, after: 1)), ("Error", pose(.error, after: 0.5)),
+            ("Done", pose(.done, after: 0.35)), ("Sleep", pose(.sleep, after: 1.5)), ("Offline", pose(.offline, after: 1)),
         ]
         let cols = 6, cw = 400, ch = 372
         let rows = (items.count + cols - 1) / cols
@@ -189,6 +190,31 @@ enum Snapshot {
         CGImageDestinationFinalize(gif)
     }
 
+    private static func sequence(_ path: String, scene: PetScene) {
+        var d = Director(seed: 5)
+        var input = DirectorInput()
+        var frames: [CGImage] = []
+        var t = 0.0
+        let step = 1.0 / 25
+        while t < 5 {
+            input.scene = t < 0.6 ? .idle : scene
+            if let f = PetRenderer().render(d.update(input, at: t)) {
+                let ctx = context(388, 320)
+                ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.14, blue: 0.13, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: 388, height: 320))
+                ctx.draw(f.image, in: CGRect(x: 0, y: 0, width: 388, height: 320))
+                frames.append(ctx.makeImage()!)
+            }
+            t += step
+        }
+        guard let gif = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.gif.identifier as CFString, frames.count, nil) else { return }
+        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for f in frames {
+            CGImageDestinationAddImage(gif, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: step]] as CFDictionary)
+        }
+        CGImageDestinationFinalize(gif)
+    }
+
     private static func icon(_ dir: String) {
         guard let f = PetRenderer().render(Pose()) else { return }
         let ctx = context(1024, 1024)
@@ -221,27 +247,22 @@ enum Snapshot {
 
     private static func panels(_ dir: String) {
         let prefs = Preferences(store: UserDefaults(suiteName: "clawd-snapshot-\(getpid())")!)
-        prefs.language = .de
-        prefs.showProjects = true
         let model = AppModel(prefs: prefs)
         model.markDemo()
         for e in [DemoPlayer.event(.promptSubmitted), DemoPlayer.event(.toolRequested, "Read", .read, "LauncherView.swift", id: "a")] { model.ingest(e) }
-        var other = DemoPlayer.event(.toolRequested, "Bash", .terminal, session: "zweite-sitzung", id: "b")
-        other.projectAlias = "ZweitesProjekt"
+        var other = DemoPlayer.event(.toolRequested, "Bash", .terminal, session: "second-session", id: "b")
+        other.projectAlias = "SecondProject"
         model.ingest(other)
-        var ask = DemoPlayer.event(.permissionRequired, "Bash", .terminal, session: "zweite-sitzung")
-        ask.projectAlias = "ZweitesProjekt"
+        var ask = DemoPlayer.event(.permissionRequired, "Bash", .terminal, session: "second-session")
+        ask.projectAlias = "SecondProject"
         model.ingest(ask)
 
         let bubble = BubbleState()
-        _ = bubble.update(title: "DEMO · Dateilesen angefordert", detail: "LauncherView.swift", age: "vor 3 s", important: false)
-        host(BubbleView(state: bubble), dir + "/ui-bubble-dark.png", dark: true)
-        host(BubbleView(state: bubble), dir + "/ui-bubble-light.png", dark: false)
-        host(QuickBar(prefs: prefs, activity: {}, settings: {}), dir + "/ui-quickbar.png", dark: true)
-        host(ActivityCenterView(model: model, prefs: prefs, expanded: ["zweite-sitzung"]), dir + "/ui-activity-dark.png", dark: true, size: NSSize(width: 640, height: 420))
-        host(SettingsView(prefs: prefs, model: model, resetPosition: {}, page: .appearance), dir + "/ui-settings-light.png", dark: false)
-        host(SettingsView(prefs: prefs, model: model, resetPosition: {}, page: .appearance), dir + "/ui-settings-dark.png", dark: true)
-        host(ActivityCenterView(model: model, prefs: prefs), dir + "/ui-activity-light.png", dark: false, size: NSSize(width: 640, height: 420))
+        _ = bubble.update(title: "Reading", detail: "LauncherView.swift", important: false)
+        host(BubbleView(state: bubble), dir + "/ui-bubble.png", dark: true)
+        host(QuickBar(activity: {}, settings: {}), dir + "/ui-quickbar.png", dark: true)
+        host(ActivityCenterView(model: model, prefs: prefs, expanded: ["second-session"]), dir + "/ui-activity.png", dark: true, size: NSSize(width: 480, height: 360))
+        host(SettingsView(prefs: prefs, resetPosition: {}), dir + "/ui-settings.png", dark: true, size: NSSize(width: 420, height: 600))
         UserDefaults.standard.removePersistentDomain(forName: "clawd-snapshot-\(getpid())")
     }
 }

@@ -131,10 +131,10 @@ func runWindow(app *App, scale int) error {
 		if app.Painter.Dark {
 			check = 0x8 // MF_CHECKED
 		}
-		appendMenu.Call(m, check, idTheme, uintptr(unsafe.Pointer(utf16("Dunkelmodus"))))
-		appendMenu.Call(m, 0, idHooks, uintptr(unsafe.Pointer(utf16("Hook-Datei für Claude Code erstellen"))))
+		appendMenu.Call(m, check, idTheme, uintptr(unsafe.Pointer(utf16("Dark mode"))))
+		appendMenu.Call(m, 0, idHooks, uintptr(unsafe.Pointer(utf16("Create hook file for Claude Code"))))
 		appendMenu.Call(m, 0x800, 0, 0) // separator
-		appendMenu.Call(m, 0, idQuit, uintptr(unsafe.Pointer(utf16("Beenden"))))
+		appendMenu.Call(m, 0, idQuit, uintptr(unsafe.Pointer(utf16("Quit"))))
 		var cursor point
 		getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
 		setForeground.Call(hwnd)
@@ -147,7 +147,7 @@ func runWindow(app *App, scale int) error {
 			if path, err := writeHooksFile(); err != nil {
 				text = err.Error()
 			} else {
-				text = "Erstellt:\n" + path + "\n\nClaude Code so starten:\nclaude --settings \"" + path + "\""
+				text = "Created:\n" + path + "\n\nStart Claude Code with:\nclaude --settings \"" + path + "\""
 			}
 			messageBox.Call(hwnd, uintptr(unsafe.Pointer(utf16(text))), uintptr(unsafe.Pointer(utf16("Clawd Companion"))), 0)
 		case idQuit:

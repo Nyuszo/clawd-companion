@@ -21,13 +21,13 @@ func config(_ action: String, settings: String?) -> Int32 {
     do {
         switch action {
         case "preview":
-            print("Datei: \(cfg.settingsPath)\nDiese Einträge werden angehängt (bestehende bleiben unverändert):\n\(cfg.preview())")
+            print("File: \(cfg.settingsPath)\nThese entries are appended (existing ones stay unchanged):\n\(cfg.preview())")
         case "status":
             let e = cfg.installedEvents()
-            print(e.isEmpty ? "Nicht installiert" : "Installiert für \(e.count)/\(HookConfig.events.count) Ereignisse: \(e.joined(separator: ", "))")
+            print(e.isEmpty ? "Not installed" : "Installed for \(e.count)/\(HookConfig.events.count) events: \(e.joined(separator: ", "))")
         case "install":
             let b = try cfg.install()
-            print("Hooks installiert in \(cfg.settingsPath)" + (b.map { "\nSicherung: \($0)" } ?? " (keine Änderung nötig)"))
+            print("Hooks installed in \(cfg.settingsPath)" + (b.map { "\nBackup: \($0)" } ?? " (no change needed)"))
         case "uninstall":
             let b = try cfg.uninstall()
             print(b.map { "Eigene Hooks entfernt. Sicherung: \($0)" } ?? "Keine eigenen Hooks vorhanden.")

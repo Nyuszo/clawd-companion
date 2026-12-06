@@ -1,24 +1,24 @@
-# Clawd Companion für Windows und Linux
+# Windows and Linux
 
-Inoffizielles Fanprojekt, nicht von Anthropic. **Auf echtem Windows und Linux noch nicht getestet** – die Programme wurden auf einem Mac kompiliert.
+**Not tested on real Windows or Linux yet.** These programs were cross-compiled on a Mac.
 
-Funktionsumfang kleiner als am Mac: Figur mit allen Arbeitsanimationen, Augen folgen der Maus, Sprechblase, Ziehen, Dunkelmodus der Sprechblase. Kein Activity Center, keine Einstellungsfenster, keine Schnellleiste. Texte nur Deutsch.
+Smaller than the macOS app: the animated pet, eyes that follow the mouse, a speech bubble and dragging. No activity window or settings window.
 
-## Starten
-- **Windows:** ZIP entpacken, `clawdpet.exe` starten. Rechtsklick auf die Figur: Dunkelmodus, Hook-Datei, Beenden.
-- **Linux (X11 oder XWayland):** `tar xzf …`, dann `./clawdpet`. Links ziehen, Rechtsklick wechselt hell/dunkel, Mittelklick beendet. Optionen: `--scale 2`, `--light`.
+## Run
+- **Windows:** unzip and start `clawdpet.exe`. Right-click the pet for dark mode, the hook file and quit.
+- **Linux (X11 or XWayland):** unpack and run `./clawdpet`. Drag with the left button, right-click toggles light/dark, middle-click quits. Options: `--scale 2`, `--light`.
 
-## Mit Claude Code verbinden
-Deine Claude-Einstellungen werden nicht verändert. Das Programm schreibt eine eigene Datei:
+## Connect to Claude Code
+Your Claude settings are not changed. The program writes its own hook file:
 
 ```bash
 ./clawdpet hooks-file
 ```
 
-Danach Claude Code mit dem angezeigten Befehl `claude --settings "<Pfad>"` starten. Wird das Programm verschoben, die Datei neu erstellen. Unter Windows erledigt das der Menüpunkt „Hook-Datei für Claude Code erstellen“.
+Then start Claude Code with the `claude --settings "<path>"` command it prints. On Windows use the menu item "Create hook file for Claude Code". Create the file again if you move the program.
 
-## Entfernen
-Programm beenden und die entpackten Dateien sowie den Ordner `clawdpet` im Benutzer-Konfigurationsordner (`%AppData%` bzw. `~/.config`) und -Cache löschen.
+## Remove
+Quit the program, delete the unpacked files and the `clawdpet` folder in your config folder (`%AppData%` or `~/.config`) and cache folder.
 
-## Selbst bauen
-Go 1.22 oder neuer, keine weiteren Pakete: `./build.sh`
+## Build
+Go 1.22 or newer, no other packages: `./build.sh`

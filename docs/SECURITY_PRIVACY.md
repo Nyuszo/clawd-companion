@@ -1,33 +1,29 @@
-# Sicherheit und Datenschutz
+# Security and privacy
 
-## Was übertragen wird
-Ereignisart, Sitzungs-/Aufruf-/Agenten-/Task-ID, Werkzeugname, Dateiname ohne Pfad, Web-Domain, Ordnername des Projekts, Aufgabentitel, Dauer, Fehlerkategorie.
+## What the hook passes on
+Event type, session/call/agent/task id, tool name, file name without path, web domain, project folder name, task title, duration, error category.
 
-## Was nie den Hook-Prozess verlässt
-Prompts, Antworten, Dateiinhalte, Befehle, Suchmuster, Suchanfragen, Fehlertexte, Transkriptpfade, vollständige Pfade, URL-Pfade und -Parameter.
+## What never leaves the hook process
+Prompts, replies, file contents, commands, search patterns and queries, error texts, transcript paths, full paths, URL paths and parameters.
 
-Befehle werden im Hook nur kurz gelesen, um Test/Build zu vermuten, und dann verworfen. Auffällige Dateinamen (`.env`, key, token, secret, credential …) und Dateien in `.ssh`, `.aws`, `.gnupg`, `secrets` werden als „geschützte Datei“ gemeldet. Das ist eine Musterliste, keine Garantie: ein harmlos benannter geheimer Dateiname würde angezeigt. Aufgabentitel mit `/` oder Schlüsselwörtern werden verworfen, sonst unverändert übernommen.
+Commands are read briefly to guess "test" or "build" and then dropped. Suspicious file names (`.env`, key, token, secret, credential …) and files in `.ssh`, `.aws`, `.gnupg` or `secrets` are shown as "protected file". This is a pattern list, not a guarantee: a harmlessly named secret file would be shown.
 
-## Schutzmaßnahmen
-- Nur Unix-Socket, kein Netzwerk-Listener, keine ausgehenden Verbindungen im Code.
-- Größenlimit 4 KB pro Nachricht, höchstens 200 Nachrichten pro Sekunde, Steuer- und Bidi-Zeichen entfernt.
-- Empfangene Texte werden nur angezeigt (`Text(verbatim:)`), nie ausgeführt.
-- Keine TCC-Rechte, kein sudo, keine Änderung an Claude.app, MCP-Einträgen oder Berechtigungsmodi.
-- Verlauf nur im Arbeitsspeicher (max. 100 Einträge je Sitzung).
-- Autostart ist aus, bis du ihn aktivierst.
+## Protection
+- Unix socket only; no network listener and no outgoing connections in the code.
+- 4 KB per message, at most 200 messages per second, control and bidi characters removed.
+- Received text is only displayed, never executed.
+- No macOS privacy permissions, no sudo, no change to Claude.app, MCP entries or permission modes.
+- History is kept in memory only. Start at login is off until you turn it on.
 
-## Hook-Konfiguration
-Nur auf ausdrückliche Aktion. Sicherung (0600) vor jeder Änderung unter `~/Library/Application Support/ClawdCompanion/backups`, atomarer Austausch, Abbruch bei gleichzeitiger Änderung oder ungültigem JSON. Die Sicherungen enthalten den vollen Inhalt deiner `settings.json`. Entfernt werden ausschließlich Handler, deren Programm `clawd-hook` des Companion ist.
+## Hook configuration (macOS)
+Changed only when you ask. A backup (mode 0600) is made first under `~/Library/Application Support/ClawdCompanion/backups`; it contains your whole `settings.json`. The file is replaced atomically and nothing is written if it changed meanwhile or is not valid JSON. Disconnecting removes only this app's handlers.
 
-## Restrisiken
-- Jeder Prozess unter deinem Benutzerkonto kann Ereignisse an den Socket schicken und so eine falsche Anzeige erzeugen. Er kann darüber nichts ausführen.
-- Das Hook-Programm liegt in einem vom Benutzer beschreibbaren Ordner; wer ihn ändern kann, kann auch deine Claude-Einstellungen ändern.
+## Windows and Linux
+A separate implementation in `ports/` (Go standard library only). It passes on even less: no project folder and no task titles. It does not edit your Claude settings; it writes its own hook file that you load with `claude --settings`. On Windows the socket is protected by your user profile's permissions and the sender is not checked. Not tested on the target systems.
 
-## Signierung
-Ad-hoc signiert. Keine Developer ID, **nicht notarisiert**; `spctl` lehnt die App ab. Sie wurde lokal gebaut und startet deshalb ohne Eingriff in Gatekeeper.
+## Remaining risks
+- Any program running as your user can send events to the socket and fake the display. It cannot execute anything through it.
+- The hook program lives in a folder you can write to.
 
-## Lizenz und Marken
-Inoffizielles Fanprojekt. Keine Fremdbibliotheken: unter macOS nur Apple-Frameworks, unter Windows und Linux nur die Go-Standardbibliothek. Die Grafiken werden vom eigenen Code gezeichnet, nach den Proportionen des bereitgestellten Designpakets. „Claude“ ist eine Marke von Anthropic. Name und Figur wurden nicht markenrechtlich geprüft; eine Lizenz ist noch nicht festgelegt.
-
-## Windows und Linux
-Eigene Umsetzung in `ports/` (Go, nur Standardbibliothek). Sie überträgt noch weniger: keinen Projektordner und keine Aufgabentitel. Die Claude-Einstellungen werden nicht verändert; das Programm schreibt nur eine eigene Hook-Datei, die du mit `claude --settings` lädst. Der Socket liegt in einem Ordner nur für dein Benutzerkonto; unter Windows regeln die Rechte deines Benutzerprofils den Zugriff. Die Gegenstelle am Socket wird dort nicht geprüft. Diese Programme sind auf den Zielsystemen noch nicht getestet.
+## Signing and rights
+Ad-hoc signed, no developer certificate, **not notarized**. No third-party libraries. "Claude" is a trademark of Anthropic; the name and figure have not been checked legally.
