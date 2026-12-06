@@ -62,12 +62,12 @@ func safeName(p string) string {
 	}
 	switch parent {
 	case ".ssh", ".aws", ".gnupg", "secrets", "credentials":
-		return "geschuetzte Datei"
+		return "protected file"
 	}
 	low := strings.ToLower(base)
 	for _, s := range sensitive {
 		if strings.Contains(low, s) {
-			return "geschuetzte Datei"
+			return "protected file"
 		}
 	}
 	return clean(base, 60)

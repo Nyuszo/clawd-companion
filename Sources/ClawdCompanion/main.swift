@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Carbon.HIToolbox
 import ServiceManagement
 import ClawdCore
 
@@ -12,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var activityWindow: NSWindow?
     private var settingsWindow: NSWindow?
-    private var hotKeyRef: EventHotKeyRef?
     private var demo: DemoPlayer?
     private let demoMode = CommandLine.arguments.contains("--demo")
 
@@ -40,7 +38,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         prefs.changed = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.apply() } } }
-        installHotKeyHandler()
         apply()
         pet.setVisible(true)
         if demoMode {
@@ -80,7 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
         pet.applyPreferences()
-        registerHotKey(prefs.hotkey)
     }
 
     // MARK: Menu
@@ -93,40 +89,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
-        func add(_ title: String, _ action: Selector, state: Bool = false) {
+        func add(_ title: String, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
-            item.state = state ? .on : .off
             menu.addItem(item)
         }
-        if let n = model.focus().narration {
-            menu.addItem(NSMenuItem(title: n.title, action: nil, keyEquivalent: ""))
-            menu.addItem(.separator())
-        }
-        add(pet.visible ? prefs.t("Pet ausblenden", "Hide pet", "Pet elrejtése") : prefs.t("Pet einblenden", "Show pet", "Pet megjelenítése"), #selector(togglePet))
-        add(prefs.t("Activity Center", "Activity Center", "Tevékenységközpont"), #selector(showActivity))
-        add(prefs.t("Neuer Chat in Claude", "New chat in Claude", "Új csevegés Claude-ban"), #selector(newChat))
-        add(prefs.t("Neue Code-Sitzung", "New Code session", "Új Code munkamenet"), #selector(newCode))
-        add(prefs.t("Claude öffnen", "Open Claude", "Claude megnyitása"), #selector(openClaude))
+        add(pet.visible ? "Hide pet" : "Show pet", #selector(togglePet))
+        add("Activity", #selector(showActivity))
+        add("Open Claude", #selector(openClaude))
+        add("Settings …", #selector(showSettings))
         menu.addItem(.separator())
-        add(prefs.t("Dunkelmodus", "Dark mode", "Sötét mód"), #selector(toggleDark), state: prefs.appearance == .dark)
-        add(prefs.t("Ruhemodus", "Quiet mode", "Csendes mód"), #selector(toggleQuiet), state: prefs.quiet)
-        add(prefs.t("Mini-Modus", "Mini mode", "Mini mód"), #selector(toggleMini), state: prefs.miniMode)
-        add(prefs.t("Position zurücksetzen", "Reset position", "Pozíció visszaállítása"), #selector(resetPosition))
-        add(prefs.t("Einstellungen …", "Settings …", "Beállítások …"), #selector(showSettings))
-        menu.addItem(.separator())
-        add(prefs.t("Clawd Companion beenden", "Quit Clawd Companion", "Kilépés"), #selector(quit))
+        add("Quit Clawd Companion", #selector(quit))
         return menu
     }
 
     @objc private func togglePet() { pet.setVisible(!pet.visible) }
-    @objc private func newChat() { AppModel.newChat() }
-    @objc private func newCode() { AppModel.newCodeSession() }
     @objc private func openClaude() { AppModel.openClaude() }
-    @objc private func toggleDark() { prefs.appearance = prefs.appearance == .dark ? .light : .dark }
-    @objc private func toggleQuiet() { prefs.quiet.toggle() }
-    @objc private func toggleMini() { prefs.miniMode.toggle() }
-    @objc private func resetPosition() { pet.resetPosition() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private func window(_ title: String, _ view: some View) -> NSWindow {
@@ -142,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showActivity() {
         if activityWindow == nil {
-            activityWindow = window("Activity Center", ActivityCenterView(model: model, prefs: prefs))
+            activityWindow = window("Activity", ActivityCenterView(model: model, prefs: prefs))
         }
         model.markSeen()
         NSApp.activate(ignoringOtherApps: true)
@@ -151,31 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = window("Clawd Companion", SettingsView(prefs: prefs, model: model, resetPosition: { [weak self] in self?.pet.resetPosition() }))
+            settingsWindow = window("Clawd Companion", SettingsView(prefs: prefs, resetPosition: { [weak self] in self?.pet.resetPosition() }))
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    // MARK: Global hotkey (Carbon; needs no accessibility permission)
-
-    private func installHotKeyHandler() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, user in
-            let delegate = Unmanaged<AppDelegate>.fromOpaque(user!).takeUnretainedValue()
-            DispatchQueue.main.async { MainActor.assumeIsolated { delegate.togglePet() } }
-            return noErr
-        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
-    }
-
-    private func registerHotKey(_ on: Bool) {
-        if on, hotKeyRef == nil {
-            RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey | cmdKey),
-                                EventHotKeyID(signature: 0x434C5744, id: 1), GetApplicationEventTarget(), 0, &hotKeyRef)
-        } else if !on, let ref = hotKeyRef {
-            UnregisterEventHotKey(ref)
-            hotKeyRef = nil
-        }
     }
 }
 
@@ -186,9 +143,9 @@ MainActor.assumeIsolated {
         exit(0)
     }
     if let i = arguments.firstIndex(of: "--snapshot"), arguments.count > i + 1 {
-    _ = NSApplication.shared
-    Snapshot.run(into: arguments[i + 1])
-    exit(0)
+        _ = NSApplication.shared
+        Snapshot.run(into: arguments[i + 1])
+        exit(0)
     }
 
     if arguments.contains("--unregister-login") {

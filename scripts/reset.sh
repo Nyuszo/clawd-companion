@@ -5,4 +5,4 @@ pkill -x ClawdCompanion 2>/dev/null || true
 sleep 1
 defaults delete local.clawd.companion 2>/dev/null || true
 open -b local.clawd.companion
-echo "Einstellungen zurückgesetzt."
+echo "Settings reset."

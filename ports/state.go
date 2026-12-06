@@ -82,20 +82,20 @@ type View struct {
 }
 
 var titles = map[string]string{
-	"read": "Liest", "write": "Schreibt", "search": "Sucht", "terminal": "Befehl laeuft", "test": "Testet",
-	"build": "Baut", "browser": "Recherchiert", "mcp": "MCP-Werkzeug", "agents": "Agenten arbeiten", "unknown": "Arbeitet",
+	"read": "Reading", "write": "Writing", "search": "Searching", "terminal": "Running a command", "test": "Testing",
+	"build": "Building", "browser": "Browsing", "mcp": "Using a tool", "agents": "Using agents", "unknown": "Working",
 }
 
+// detail is the file or domain if there is one, otherwise the tool name.
 func detail(e Event) string {
-	tool := e.Tool
-	if strings.HasPrefix(tool, "mcp__") {
-		p := strings.Split(tool, "__")
-		tool = p[len(p)-1]
-	}
 	if e.Target != "" {
-		return tool + ": " + e.Target
+		return e.Target
 	}
-	return tool
+	if strings.HasPrefix(e.Tool, "mcp__") {
+		p := strings.Split(e.Tool, "__")
+		return p[len(p)-1]
+	}
+	return e.Tool
 }
 
 func rank(scene string) int {
@@ -125,9 +125,9 @@ func (s *Store) View(now time.Time) View {
 		v := View{Scene: "idle"}
 		switch {
 		case x.waiting:
-			v = View{Scene: "permission", Title: "Wartet auf dich", Detail: detail(x.last)}
+			v = View{Scene: "permission", Title: "Needs your OK", Detail: detail(x.last)}
 		case x.flash == "error" && now.Sub(x.flashAt) < 4*time.Second:
-			v = View{Scene: "error", Title: "Fehler gemeldet", Detail: detail(x.last)}
+			v = View{Scene: "error", Title: "Tool failed", Detail: detail(x.last)}
 		case len(x.open) > 0:
 			e := x.last
 			if _, running := x.open[e.CallID]; !running {
@@ -147,9 +147,9 @@ func (s *Store) View(now time.Time) View {
 		case len(x.agents) > 0:
 			v = View{Scene: "agents", Title: titles["agents"]}
 		case x.flash == "done" && now.Sub(x.flashAt) < 5*time.Second:
-			v = View{Scene: "done", Title: "Antwort fertig"}
+			v = View{Scene: "done", Title: "Done"}
 		case x.thinking:
-			v = View{Scene: "thinking", Title: "Denkt nach"}
+			v = View{Scene: "thinking", Title: "Thinking"}
 		}
 		v.Since = v.Scene
 		if rank(v.Scene) > rank(best.Scene) || (rank(v.Scene) == rank(best.Scene) && x.updatedAt.After(bestAt)) {
