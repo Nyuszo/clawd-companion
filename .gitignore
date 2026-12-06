@@ -1,0 +1,8 @@
+.build/
+dist/
+*.dmg
+*.zip
+*.tar.gz
+.DS_Store
+settings*.json
+*.bak

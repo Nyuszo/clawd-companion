@@ -1,0 +1,311 @@
+import Foundation
+import ClawdCore
+
+// Small self-contained test runner: Command Line Tools ship without XCTest.
+var passed = 0, failed = 0
+func check(_ ok: Bool, _ name: String, line: UInt = #line) {
+    if ok { passed += 1; print("PASS \(name)") } else { failed += 1; print("FAIL \(name) (line \(line))") }
+}
+func payload(_ d: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: d) }
+func hook(_ event: String, _ extra: [String: Any] = [:], at t: Double) -> ActivityEvent {
+    var d: [String: Any] = ["hook_event_name": event, "session_id": "s1", "cwd": "/Users/x/work/DemoProject"]
+    d.merge(extra) { _, b in b }
+    return HookNormalizer.normalize(payload(d), now: t)!
+}
+func read(_ event: String, _ id: String, _ file: String = "/a/b/LauncherView.swift", at t: Double) -> ActivityEvent {
+    hook(event, ["tool_name": "Read", "tool_use_id": id, "tool_input": ["file_path": file]], at: t)
+}
+
+// MARK: normalisation and redaction (S01, S02, E10)
+do {
+    let e = read("PreToolUse", "t1", at: 1)
+    check(e.kind == .toolRequested && e.targetSafe == "LauncherView.swift" && e.classification == .read, "S01 file path reduced to basename")
+    check(!String(decoding: e.encoded()!, as: UTF8.self).contains("/a/b"), "S01 full path never leaves the hook")
+    let s = read("PreToolUse", "t2", "/p/.env.local", at: 1)
+    check(s.targetSafe == nil && s.redacted == true, "S01 sensitive basename redacted")
+    check(read("PreToolUse", "t3", "/Users/x/.ssh/config", at: 1).redacted == true, "S01 file inside secrets folder redacted")
+    let w = hook("PreToolUse", ["tool_name": "WebFetch", "tool_input": ["url": "https://user:pw@example.com:8443/a?token=abc#f"]], at: 1)
+    check(w.targetSafe == "example.com", "S01 URL reduced to host")
+    let b = hook("PreToolUse", ["tool_name": "Bash", "tool_input": ["command": "curl -H 'Authorization: Bearer SECRET123' https://x"]], at: 1)
+    check(!String(decoding: b.encoded()!, as: UTF8.self).contains("SECRET123"), "S01 command text never forwarded")
+    let p = hook("UserPromptSubmit", ["prompt": "my private prompt"], at: 1)
+    check(!String(decoding: p.encoded()!, as: UTF8.self).contains("private prompt"), "S01 prompt never forwarded")
+    check(Classifier.classifyCommand("cd app && npm run test:unit") == .test, "classify npm test")
+    check(Classifier.classifyCommand("CI=1 npx vitest run") == .test, "classify npx vitest")
+    check(Classifier.classifyCommand("swift build -c release") == .build, "classify swift build")
+    check(Classifier.classifyCommand("grep -r test src") == .terminal, "grep for 'test' is not a test run")
+    check(Classifier.displayTool("mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__batch") == "MCP · batch", "opaque MCP server id hidden")
+    check(HookNormalizer.normalize(payload(["hook_event_name": "BrandNewEvent", "session_id": "s"]), now: 1) == nil, "E10 unknown hook ignored")
+    check(HookNormalizer.normalize(payload(["hook_event_name": "Stop"]), now: 1) == nil, "E10 missing session id ignored")
+    check(HookNormalizer.normalize(Data("{oops".utf8), now: 1) == nil, "S02 malformed input rejected")
+    check(ActivityEvent.decode(Data(repeating: 65, count: 5000)) == nil, "S02 oversize wire data rejected")
+    check(ActivityEvent.decode(e.encoded()!) == e, "wire round trip")
+}
+
+// MARK: reducer (E03, E04, E05, E06, E07, E09)
+do {
+    var s = SessionStore()
+    s.apply(read("PreToolUse", "a", at: 10), now: 1)
+    s.apply(read("PreToolUse", "b", "/x/Other.swift", at: 11), now: 2)
+    s.apply(read("PostToolUse", "a", at: 12), now: 3)
+    check(s.sessions["s1"]!.activeCalls.map { $0.key } == ["b"], "E03 parallel calls resolve independently")
+
+    let dup = read("PreToolUse", "c", at: 13)
+    check(s.apply(dup, now: 4) && !s.apply(dup, now: 4), "E04 duplicate event ignored")
+
+    var o = SessionStore()
+    o.apply(read("PostToolUse", "late", at: 21), now: 1)
+    o.apply(read("PreToolUse", "late", at: 20), now: 1.1)
+    check(o.sessions["s1"]!.activeCalls.isEmpty, "E04 request arriving after its result stays finished")
+
+    o.apply(hook("Stop", at: 30), now: 2)
+    o.apply(read("PreToolUse", "old", at: 25), now: 2.1)
+    check(o.status(of: o.sessions["s1"]!, now: 2.2) == .replyReady, "E04/E07 stale request cannot reopen a finished turn")
+    check(Narrator().narrate(.replyReady, session: o.sessions["s1"]!, showProject: false).title == "Antwort fertig", "E07 Stop means reply ready, not project done")
+
+    o.apply(hook("SessionEnd", at: 40), now: 3)
+    o.apply(read("PreToolUse", "zombie", at: 41), now: 3.1)
+    check(o.status(of: o.sessions["s1"]!, now: 3.2) == .ended && o.focus(now: 3.2) == nil, "E04 ended session is not revived")
+
+    var p = SessionStore()
+    p.apply(hook("PreToolUse", ["tool_name": "Bash", "tool_use_id": "q", "tool_input": ["command": "rm x"]], at: 50), now: 1)
+    p.apply(hook("PermissionRequest", ["tool_name": "Bash", "tool_input": ["command": "rm x"]], at: 51), now: 2)
+    if case .permission = p.status(of: p.sessions["s1"]!, now: 3) { check(true, "E05 permission shown") } else { check(false, "E05 permission shown") }
+    p.apply(hook("PermissionDenied", ["tool_name": "Bash", "tool_use_id": "q", "tool_input": [:], "reason": "no"], at: 52), now: 3)
+    check(p.sessions["s1"]!.permission == nil && p.sessions["s1"]!.activeCalls.isEmpty, "E05 denial resolves the pending call")
+
+    var late = SessionStore()
+    late.apply(hook("PostToolUse", ["tool_name": "Bash", "tool_use_id": "z", "tool_input": [:]], at: 62), now: 1)
+    late.apply(hook("PermissionRequest", ["tool_name": "Bash", "tool_input": [:]], at: 61), now: 1.1)
+    check(late.sessions["s1"]!.permission == nil, "E05 late permission request after result ignored")
+
+    var f = SessionStore()
+    f.apply(read("PreToolUse", "e", at: 70), now: 1)
+    f.apply(hook("PostToolUseFailure", ["tool_name": "Read", "tool_use_id": "e", "tool_input": [:], "error": "boom secret"], at: 71), now: 2)
+    if case .failed = f.status(of: f.sessions["s1"]!, now: 3) { check(true, "E06 tool failure shown as error") } else { check(false, "E06 tool failure shown as error") }
+    check(f.status(of: f.sessions["s1"]!, now: 20) == .thinking, "E06 error does not stay forever")
+
+    var st = SessionStore()
+    st.apply(read("PreToolUse", "h", at: 80), now: 0)
+    if case .stale = st.status(of: st.sessions["s1"]!, now: 500) { check(true, "E09 silent call becomes stale") } else { check(false, "E09 silent call becomes stale") }
+    let n = Narrator().narrate(st.status(of: st.sessions["s1"]!, now: 1), session: st.sessions["s1"]!, showProject: false)
+    check(n.title == "Dateilesen angefordert" && n.detail == "LauncherView.swift", "narration says requested, not reading")
+    st.apply(read("PostToolUse", "h", at: 81), now: 2)
+    check(Narrator().narrate(.thinking, session: st.sessions["s1"]!, showProject: true).title == "Datei gelesen", "narration confirms read only after result")
+
+    var ten = SessionStore()
+    for i in 0..<10 {
+        ten.apply(read("PreToolUse", "r\(i)", "/d/File\(i).md", at: Double(100 + i * 2)), now: Double(i))
+        ten.apply(read("PostToolUse", "r\(i)", "/d/File\(i).md", at: Double(101 + i * 2)), now: Double(i) + 0.1)
+    }
+    check(ten.sessions["s1"]!.lastResult?.target == "File9.md", "A03 last target wins after 10 quick reads")
+}
+
+// MARK: choreography (A01, A02, A03, A04, A07)
+func run(_ d: inout Director, _ input: DirectorInput, from: Double, to: Double, _ each: (Pose, Double) -> Void = { _, _ in }) -> Pose {
+    var t = from
+    var last = Pose()
+    while t <= to { last = d.update(input, at: t); each(last, t); t += 1.0 / 30 }
+    return last
+}
+do {
+    var d = Director()
+    var input = DirectorInput()
+    input.scene = .idle
+    _ = run(&d, input, from: 0, to: 1)
+    input.scene = .read
+    var openings: [Double] = [], xs: [Double] = [], ys: [Double] = []
+    var lines = Set<Int>(), turned = false, blinked = false
+    _ = run(&d, input, from: 1, to: 14) { p, t in
+        if t < 2 { openings.append(p.presence) }
+        if p.presence == 1 { xs.append(p.eyeX); ys.append(p.eyeY) }
+        if p.readLine >= 0 && p.presence == 1 { lines.insert(p.readLine) }
+        if p.pageTurn != nil { turned = true }
+        if p.lid >= 1 { blinked = true }
+    }
+    check(openings == openings.sorted() && openings.first! < 0.1 && openings.last! == 1, "A01 book opens gradually")
+    check(lines == [0, 1, 2, 3, 4, 5], "A01 eyes visit all six lines")
+    check(xs.min()! <= -3.5 && xs.max()! >= 3.5 && ys.min()! >= 1 && ys.max()! <= 4, "A01 gaze stays inside the face")
+    check(turned && d.pagesTurned >= 1, "A01 page is turned")
+    check(blinked, "A01 blinks while reading")
+
+    // Interrupt in the middle of a page turn.
+    var t = 14.0
+    while d.update(input, at: t).pageTurn == nil && t < 40 { t += 1.0 / 30 }
+    input.scene = .permission
+    var gone: Double?
+    _ = run(&d, input, from: t, to: t + 1) { p, now in if gone == nil && p.prop == .none && p.pageTurn == nil { gone = now - t } }
+    check(gone != nil && gone! <= 0.25, "A02 permission clears the book and page quickly (\(gone ?? -1)s)")
+
+    var q = Director()
+    var i2 = DirectorInput()
+    i2.scene = .read
+    _ = run(&q, i2, from: 0, to: 2)
+    var minPresence = 1.0
+    var now = 2.0
+    for k in 0..<20 {
+        i2.scene = k % 2 == 0 ? .thinking : .read
+        _ = run(&q, i2, from: now, to: now + 0.3) { p, _ in minPresence = min(minPresence, p.presence) }
+        now += 0.3
+    }
+    check(minPresence == 1, "A03 quick reads do not flap the book")
+
+    i2.scene = .read; i2.hovering = true; i2.gazeX = 3; i2.gazeY = -3
+    let up = run(&q, i2, from: now, to: now + 0.5)
+    check(up.eyeY < 0 && up.prop == .book, "A04 hover lifts the gaze, book stays")
+    i2.hovering = false
+    let back = run(&q, i2, from: now + 0.5, to: now + 1.5)
+    check(back.eyeY >= 1, "A04 gaze returns to the page")
+
+    var r = Director()
+    var i3 = DirectorInput()
+    i3.reduceMotion = true; i3.scene = .read
+    var poses: [Pose] = []
+    _ = run(&r, i3, from: 0, to: 8) { p, _ in poses.append(p) }
+    check(poses.allSatisfy { $0 == poses[0] } && poses[0].presence == 1, "A07 reduced motion shows one static key pose")
+
+    var sc = Director()
+    var i4 = DirectorInput()
+    i4.scene = .write
+    _ = run(&sc, i4, from: 0, to: 1)
+    i4.scene = .terminal
+    var lowest = 1.0
+    let term = run(&sc, i4, from: 1, to: 2) { p, _ in lowest = min(lowest, p.presence) }
+    check(lowest == 1 && term.screen == .terminal, "write → terminal keeps the laptop open")
+}
+
+// MARK: renderer symmetry and gaze (V3.1)
+do {
+    let frame = PetRenderer().render(Pose())!
+    let w = PetRenderer.pixelWidth, h = PetRenderer.pixelHeight
+    var asym = 0, solid = 0
+    for y in 0..<h {
+        for x in 0..<w / 2 {
+            let a = frame.mask[y * w + x] > 128, b = frame.mask[y * w + (w - 1 - x)] > 128
+            if a != b { asym += 1 }
+            if a { solid += 1 }
+        }
+    }
+    check(asym == 0 && solid > 1000, "V3.1 neutral silhouette is mirror symmetric (\(asym) differing pixels)")
+    let data = frame.image.dataProvider!.data! as Data
+    var colorAsym = 0
+    for y in 0..<110 {
+        for x in 0..<w / 2 {
+            let i = y * frame.image.bytesPerRow + x * 4, j = y * frame.image.bytesPerRow + (w - 1 - x) * 4
+            if data[i..<i + 4] != data[j..<j + 4] { colorAsym += 1 }
+        }
+    }
+    check(colorAsym == 0, "V3.1 eyes and details are mirrored (\(colorAsym) differing pixels)")
+    check(frame.isSolid(x: w / 2, y: 60) && !frame.isSolid(x: 4, y: 4), "A06 hit mask: body solid, corner click-through")
+
+    var d = Director()
+    var input = DirectorInput()
+    let first = d.update(input, at: 0)
+    input.scene = .write; _ = run(&d, input, from: 0, to: 2)
+    input.scene = .idle; input.hovering = true; _ = run(&d, input, from: 2, to: 3)
+    input.hovering = false; input.dragging = true; _ = run(&d, input, from: 3, to: 3.5)
+    input.dragging = false; input.idleMotion = false
+    var end = run(&d, input, from: 3.5, to: 6)
+    end.lid = first.lid
+    check(end == first, "V3.1 neutral pose restored after work, hover and drag")
+
+    var sector: Int?
+    check(Gaze.direction(dx: 4, dy: 3, previousSector: &sector) == (0, 0), "gaze dead zone")
+    check(Gaze.direction(dx: 100, dy: 0, previousSector: &sector).x > 3, "gaze looks right")
+    check(Gaze.direction(dx: 500, dy: 0, previousSector: &sector) == (0, 0), "gaze neutral when cursor is far")
+}
+
+// MARK: hook configuration (S03, S04)
+do {
+    let dir = NSTemporaryDirectory() + "clawd-test-\(UUID().uuidString)"
+    try! FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let path = dir + "/settings.json"
+    let original = """
+    {
+      "permissions": {
+        "defaultMode": "default"
+      },
+      "mcpServers": {
+        "demo": {
+          "command": "node",
+          "args": [
+            "a/b.js"
+          ]
+        }
+      },
+      "hooks": {
+        "Stop": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "echo \\"fremd\\" \\u00e4"
+              }
+            ]
+          }
+        ]
+      },
+      "zeta": 1.50,
+      "alpha": true
+    }
+
+    """
+    try! original.write(toFile: path, atomically: true, encoding: .utf8)
+    chmod(path, 0o600)
+    let cfg = HookConfig(settingsPath: path, hookPath: "/Users/x/Library/Application Support/ClawdCompanion/bin/clawd-hook", backupDir: dir + "/backups")
+    let backup = try! cfg.install()
+    let after = try! String(contentsOfFile: path, encoding: .utf8)
+    check(backup != nil && (try? String(contentsOfFile: backup!, encoding: .utf8)) == original, "S03 backup equals original")
+    check(cfg.installedEvents().count == HookConfig.events.count, "S03 all events installed")
+    check(after.contains("echo \\\"fremd\\\" \\u00e4") && after.contains("\"zeta\": 1.50") && after.range(of: "\"permissions\"")!.lowerBound < after.range(of: "\"alpha\"")!.lowerBound, "S03 foreign entries byte-preserved and in order")
+    let mode = try! FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as! Int
+    check(mode == 0o600, "S03 file permissions preserved")
+    check(try! cfg.install() == nil, "S03 repeated install is a no-op")
+
+    // The user changes something after installation.
+    let edited = after.replacingOccurrences(of: "\"alpha\": true", with: "\"alpha\": false,\n  \"added\": \"later\"")
+    try! edited.write(toFile: path, atomically: true, encoding: .utf8)
+    _ = try! cfg.uninstall()
+    let removed = try! String(contentsOfFile: path, encoding: .utf8)
+    check(cfg.installedEvents().isEmpty && removed.contains("\"added\": \"later\"") && removed.contains("fremd"), "S04 uninstall keeps later and foreign changes")
+    check(removed == original.replacingOccurrences(of: "\"alpha\": true", with: "\"alpha\": false,\n  \"added\": \"later\""), "S04 result is exactly original plus later edit")
+    check(try! cfg.uninstall() == nil, "S04 uninstall is idempotent")
+
+    do {
+        try cfg.installSimulatingConcurrentEdit { try! "{\"x\": 1}".write(toFile: path, atomically: true, encoding: .utf8) }
+        check(false, "S03 concurrent edit aborts")
+    } catch { check((try? String(contentsOfFile: path, encoding: .utf8)) == "{\"x\": 1}", "S03 concurrent edit aborts") }
+
+    let custom = HookConfig(settingsPath: path, hookPath: "/tmp/elsewhere/bin/clawd-hook", backupDir: dir + "/backups")
+    try! original.write(toFile: path, atomically: true, encoding: .utf8)
+    _ = try! custom.install()
+    _ = try! custom.uninstall()
+    check((try? String(contentsOfFile: path, encoding: .utf8)) == original, "S04 custom hook location is still recognised and removed")
+
+    try! "not json".write(toFile: path, atomically: true, encoding: .utf8)
+    check((try? cfg.install()) == nil && (try? String(contentsOfFile: path, encoding: .utf8)) == "not json", "S03 invalid file left untouched")
+}
+
+// MARK: IPC (E08)
+do {
+    let dir = "/tmp/clawd-ipc-\(getpid())"
+    let sock = dir + "/s.sock"
+    check(!IPCClient.send(Data("x".utf8), to: sock), "E08 no companion: send fails fast without error")
+    var got: [ActivityEvent] = []
+    let lock = NSLock()
+    let server = IPCServer(path: sock) { e in lock.lock(); got.append(e); lock.unlock() }
+    check(server.start(), "socket server starts")
+    let mode = try! FileManager.default.attributesOfItem(atPath: sock)[.posixPermissions] as! Int
+    check(mode == 0o600, "socket is user-only")
+    IPCClient.send(read("PreToolUse", "ipc", at: 1).encoded()!, to: sock)
+    IPCClient.send(Data("garbage".utf8), to: sock)
+    Thread.sleep(forTimeInterval: 0.5)
+    check(got.count == 1 && got[0].toolUseID == "ipc" && server.rejected == 1, "event delivered, garbage rejected")
+    check(!IPCServer(path: sock) { _ in }.start(), "second instance cannot take over the socket")
+    server.stop()
+    try? FileManager.default.removeItem(atPath: dir)
+}
+
+print("\n\(passed) passed, \(failed) failed")
+exit(failed == 0 ? 0 : 1)

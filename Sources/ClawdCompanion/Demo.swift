@@ -1,0 +1,247 @@
+import AppKit
+import SwiftUI
+import ImageIO
+import UniformTypeIdentifiers
+import ClawdCore
+
+/// Scripted, clearly labelled demo (only with --demo). Never mixed with the real socket.
+@MainActor
+final class DemoPlayer: NSObject {
+    private let model: AppModel
+    private var step = 0
+    init(model: AppModel) { self.model = model }
+
+    static func event(_ kind: ActivityEvent.Kind, _ tool: String? = nil, _ c: ActivityEvent.Classification? = nil,
+                      _ target: String? = nil, session: String = "demo-session", id: String? = nil) -> ActivityEvent {
+        var e = ActivityEvent(sessionID: session, source: .demo, kind: kind)
+        e.tool = tool; e.classification = c; e.targetSafe = target; e.toolUseID = id; e.projectAlias = "DemoProjekt"
+        return e
+    }
+
+    private lazy var script: [(Double, ActivityEvent)] = [
+        (2, Self.event(.promptSubmitted)),
+        (3, Self.event(.toolRequested, "Read", .read, "Handbuch.md", id: "1")),
+        (14, Self.event(.toolReturned, "Read", .read, "Handbuch.md", id: "1")),
+        (4, Self.event(.toolRequested, "Grep", .search, id: "2")),
+        (6, Self.event(.toolReturned, "Grep", .search, id: "2")),
+        (3, Self.event(.toolRequested, "Edit", .write, "SettingsView.swift", id: "3")),
+        (8, Self.event(.toolReturned, "Edit", .write, "SettingsView.swift", id: "3")),
+        (1, Self.event(.toolRequested, "Bash", .test, id: "4")),
+        (6, Self.event(.permissionRequired, "Bash", .test)),
+        (6, Self.event(.toolFailed, "Bash", .test, id: "4")),
+        (5, Self.event(.toolRequested, "WebFetch", .browser, "example.com", id: "5")),
+        (6, Self.event(.toolReturned, "WebFetch", .browser, "example.com", id: "5")),
+        (3, Self.event(.replyReady)),
+    ]
+
+    func start() { next() }
+
+    @objc private func next() {
+        if step > 0 {
+            var e = script[(step - 1) % script.count].1
+            let round = (step - 1) / script.count
+            e.eventID = UUID().uuidString
+            e.timestamp = Date().timeIntervalSince1970
+            e.toolUseID = e.toolUseID.map { "\(round)-\($0)" }
+            model.ingest(e)
+        }
+        let wait = script[step % script.count].0
+        step += 1
+        perform(#selector(next), with: nil, afterDelay: wait)
+    }
+}
+
+/// Renders production frames and the real SwiftUI panels to files, for review and documentation.
+@MainActor
+enum Snapshot {
+    static func run(into dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        contactSheet(dir)
+        readingSequence(dir)
+        icon(dir)
+        panels(dir)
+        print("Snapshots written to \(dir)")
+    }
+
+    private static func context(_ w: Int, _ h: Int) -> CGContext {
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.interpolationQuality = .none
+        return c
+    }
+
+    private static func png(_ image: CGImage, _ path: String) {
+        let rep = NSBitmapImageRep(cgImage: image)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    private static func pose(_ scene: PetScene, after: Double, hover: Bool = false, drag: Bool = false, agents: Int = 0) -> Pose {
+        var d = Director(seed: 3)
+        var input = DirectorInput()
+        input.scene = scene; input.hovering = hover; input.dragging = drag; input.agents = agents
+        if hover { input.gazeX = 3.5; input.gazeY = -2 }
+        var p = Pose()
+        var t = 0.0
+        while t <= after { p = d.update(input, at: t); t += 1.0 / 30 }
+        return p
+    }
+
+    private static func contactSheet(_ dir: String) {
+        let items: [(String, Pose)] = [
+            ("Idle", pose(.idle, after: 0.1)), ("Hover", pose(.idle, after: 0.8, hover: true)), ("Drag", pose(.idle, after: 0.5, drag: true)),
+            ("Buch greifen", pose(.read, after: 0.2)), ("Deckel auf", pose(.read, after: 0.55)), ("Lesen links", pose(.read, after: 1.4)),
+            ("Umblättern", turnPose(0.3)), ("Umblättern Mitte", turnPose(0.62)), ("Code-Blatt", pose(.readCode, after: 1)),
+            ("Vergleichen", pose(.compare, after: 1.3)), ("Schreiben", pose(.write, after: 2.2)), ("Suchen", pose(.search, after: 1.4)),
+            ("Browser", pose(.browser, after: 1.5)), ("Terminal", pose(.terminal, after: 1.5)), ("Test", pose(.test, after: 1.7)),
+            ("Build", pose(.build, after: 2.1)), ("MCP", pose(.mcp, after: 1.5)), ("Agenten", pose(.agents, after: 1, agents: 5)),
+            ("Thinking", pose(.thinking, after: 1)), ("Genehmigung", pose(.permission, after: 1)), ("Fehler", pose(.error, after: 0.5)),
+            ("Fertig", pose(.done, after: 0.35)), ("Schlaf", pose(.sleep, after: 1.5)), ("Offline", pose(.offline, after: 1)),
+        ]
+        let cols = 6, cw = 400, ch = 372
+        let rows = (items.count + cols - 1) / cols
+        let ctx = context(cols * cw, rows * ch)
+        ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.11, blue: 0.10, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: cols * cw, height: rows * ch))
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        for (i, item) in items.enumerated() {
+            let x = (i % cols) * cw, y = rows * ch - (i / cols + 1) * ch
+            if let f = PetRenderer().render(item.1) { ctx.draw(f.image, in: CGRect(x: x + 6, y: y + 40, width: 388, height: 320)) }
+            (item.0 as NSString).draw(at: NSPoint(x: x + 14, y: y + 10), withAttributes: [.font: NSFont.systemFont(ofSize: 20), .foregroundColor: NSColor.white])
+        }
+        png(ctx.makeImage()!, dir + "/scenes.png")
+    }
+
+    static let spriteIntro = 12, spriteLoop = 48, spriteFPS = 12.0
+
+    /// Frame strips for the Windows and Linux builds: transition from idle, then a loop.
+    static func sprites(into dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func strip(_ name: String, _ poses: [Pose]) {
+            let ctx = context(194, 160 * poses.count)
+            for (i, p) in poses.enumerated() {
+                if let f = PetRenderer().render(p) {
+                    ctx.draw(f.image, in: CGRect(x: 0, y: 160 * (poses.count - 1 - i), width: 194, height: 160))
+                }
+            }
+            png(ctx.makeImage()!, dir + "/" + name + ".png")
+        }
+        let scenes: [PetScene] = [.idle, .sleep, .thinking, .read, .readCode, .write, .search, .browser, .terminal,
+                                  .test, .build, .mcp, .agents, .permission, .error, .done]
+        for scene in scenes {
+            var d = Director(seed: 3)
+            var input = DirectorInput()
+            var t = 0.0
+            while t < 0.5 { _ = d.update(input, at: t); t += 1 / spriteFPS }
+            input.scene = scene
+            if scene == .agents { input.agents = 3 }
+            var poses: [Pose] = []
+            for _ in 0..<(spriteIntro + spriteLoop) { poses.append(d.update(input, at: t)); t += 1 / spriteFPS }
+            strip(scene.rawValue, poses)
+        }
+        // Eye tracking: 3 × 3 gaze directions, row major.
+        var gaze: [Pose] = []
+        for y in [-2.0, 0, 2] {
+            for x in [-3.5, 0, 3.5] {
+                var d = Director(seed: 3)
+                var input = DirectorInput()
+                input.gazeX = x; input.gazeY = y; input.cursorNear = true
+                var p = Pose()
+                var t = 0.0
+                while t < 1.2 { p = d.update(input, at: t); t += 1.0 / 30 }
+                gaze.append(p)
+            }
+        }
+        strip("gaze", gaze)
+        print("Sprites written to \(dir)")
+    }
+
+    private static func turnPose(_ at: Double) -> Pose {
+        var p = pose(.read, after: 1.4)
+        p.pageTurn = at; p.readLine = -1; p.eyeX = (4 * cos(.pi * at)).rounded(); p.eyeY = 2
+        return p
+    }
+
+    /// Records the native choreography: open, scan, turn, scan, close.
+    private static func readingSequence(_ dir: String) {
+        var d = Director(seed: 5)
+        var input = DirectorInput()
+        var frames: [CGImage] = []
+        var t = 0.0
+        let step = 1.0 / 15
+        while t < 11 {
+            input.scene = t < 0.5 ? .idle : t < 9.8 ? .read : .done
+            let p = d.update(input, at: t)
+            if let f = PetRenderer().render(p) {
+                let ctx = context(388, 320)
+                ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.14, blue: 0.13, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: 388, height: 320))
+                ctx.draw(f.image, in: CGRect(x: 0, y: 0, width: 388, height: 320))
+                frames.append(ctx.makeImage()!)
+            }
+            t += step
+        }
+        let url = URL(fileURLWithPath: dir + "/reading_sequence.gif") as CFURL
+        guard let gif = CGImageDestinationCreateWithURL(url, UTType.gif.identifier as CFString, frames.count, nil) else { return }
+        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for f in frames {
+            CGImageDestinationAddImage(gif, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: step]] as CFDictionary)
+        }
+        CGImageDestinationFinalize(gif)
+    }
+
+    private static func icon(_ dir: String) {
+        guard let f = PetRenderer().render(Pose()) else { return }
+        let ctx = context(1024, 1024)
+        let tile = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824), cornerWidth: 186, cornerHeight: 186, transform: nil)
+        ctx.addPath(tile)
+        ctx.setFillColor(CGColor(srgbRed: 0.17, green: 0.14, blue: 0.13, alpha: 1))
+        ctx.fillPath()
+        // Figure occupies source x 18…79, y 13…58: centre that region in the tile.
+        let k = 11.5
+        ctx.draw(f.image, in: CGRect(x: 512 - 48.5 * k, y: 512 - (80 - 35.5) * k, width: 97 * k, height: 80 * k))
+        png(ctx.makeImage()!, dir + "/icon.png")
+    }
+
+    private static func host<V: View>(_ view: V, _ path: String, dark: Bool, size: NSSize? = nil) {
+        let hosting = NSHostingView(rootView: view.background(UI.background))
+        let s = size ?? hosting.fittingSize
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: s), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = hosting
+        hosting.frame = NSRect(origin: .zero, size: s)
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        hosting.layoutSubtreeIfNeeded()
+        if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
+        window.orderOut(nil)
+    }
+
+    private static func panels(_ dir: String) {
+        let prefs = Preferences(store: UserDefaults(suiteName: "clawd-snapshot-\(getpid())")!)
+        prefs.language = .de
+        prefs.showProjects = true
+        let model = AppModel(prefs: prefs)
+        model.markDemo()
+        for e in [DemoPlayer.event(.promptSubmitted), DemoPlayer.event(.toolRequested, "Read", .read, "LauncherView.swift", id: "a")] { model.ingest(e) }
+        var other = DemoPlayer.event(.toolRequested, "Bash", .terminal, session: "zweite-sitzung", id: "b")
+        other.projectAlias = "ZweitesProjekt"
+        model.ingest(other)
+        var ask = DemoPlayer.event(.permissionRequired, "Bash", .terminal, session: "zweite-sitzung")
+        ask.projectAlias = "ZweitesProjekt"
+        model.ingest(ask)
+
+        let bubble = BubbleState()
+        _ = bubble.update(title: "DEMO · Dateilesen angefordert", detail: "LauncherView.swift", age: "vor 3 s", important: false)
+        host(BubbleView(state: bubble), dir + "/ui-bubble-dark.png", dark: true)
+        host(BubbleView(state: bubble), dir + "/ui-bubble-light.png", dark: false)
+        host(QuickBar(prefs: prefs, activity: {}, settings: {}), dir + "/ui-quickbar.png", dark: true)
+        host(ActivityCenterView(model: model, prefs: prefs, expanded: ["zweite-sitzung"]), dir + "/ui-activity-dark.png", dark: true, size: NSSize(width: 640, height: 420))
+        host(SettingsView(prefs: prefs, model: model, resetPosition: {}, page: .appearance), dir + "/ui-settings-light.png", dark: false)
+        host(SettingsView(prefs: prefs, model: model, resetPosition: {}, page: .appearance), dir + "/ui-settings-dark.png", dark: true)
+        host(ActivityCenterView(model: model, prefs: prefs), dir + "/ui-activity-light.png", dark: false, size: NSSize(width: 640, height: 420))
+        UserDefaults.standard.removePersistentDomain(forName: "clawd-snapshot-\(getpid())")
+    }
+}

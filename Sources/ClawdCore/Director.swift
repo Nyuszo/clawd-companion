@@ -1,0 +1,470 @@
+import Foundation
+
+public enum PetScene: String, CaseIterable {
+    case idle, sleep, thinking, read, readCode, compare, write, search, browser, terminal, test, build, mcp, agents
+    case permission, error, done, offline
+
+    public var prop: Prop {
+        switch self {
+        case .read: return .book
+        case .readCode: return .sheet
+        case .compare: return .twoSheets
+        case .write, .terminal, .test, .browser: return .laptop
+        case .search: return .magnifier
+        case .build: return .blocks
+        case .mcp: return .packets
+        default: return .none
+        }
+    }
+    var isWork: Bool { prop != .none || self == .agents }
+    var interrupts: Bool { self == .permission || self == .error }
+
+    /// Truthful mapping from the semantic session status to a decorative scene.
+    public static func from(status: SessionStatus?, session: SessionState?, codeAsSheet: Bool, idleFor: Double, sleepAfter: Double) -> PetScene {
+        let resting: PetScene = idleFor > sleepAfter ? .sleep : .idle
+        guard let status = status, let session = session else { return resting }
+        switch status {
+        case .permission: return .permission
+        case .failed: return .error
+        case .replyReady: return .done
+        case .stale: return .offline
+        case .idle, .ended: return resting
+        case .thinking: return session.agents.isEmpty ? .thinking : .agents
+        case .working(let c):
+            switch c.classification {
+            case .read:
+                if session.activeCalls.filter({ $0.classification == .read }).count > 1 { return .compare }
+                let code = ["swift", "ts", "tsx", "js", "jsx", "py", "rs", "go", "java", "kt", "c", "h", "cpp", "m", "rb", "sh", "css", "html", "json", "yml", "yaml", "toml", "lua"]
+                if codeAsSheet, let t = c.target, code.contains((t as NSString).pathExtension.lowercased()) { return .readCode }
+                return .read
+            case .write: return .write
+            case .search: return .search
+            case .terminal: return .terminal
+            case .test: return .test
+            case .build: return .build
+            case .browser: return .browser
+            case .mcp: return .mcp
+            case .agent: return .agents
+            case .question: return .permission
+            case .unknown: return session.agents.isEmpty ? .thinking : .agents
+            }
+        }
+    }
+}
+
+public enum Prop: Equatable { case none, book, sheet, twoSheets, laptop, magnifier, blocks, packets }
+public enum EyeStyle: Equatable { case normal, happy, cross }
+public enum ScreenMode: Equatable { case code, terminal, test, browser }
+public enum Badge: Equatable { case none, permission, error, offline }
+
+/// Everything the renderer needs. Equatable so unchanged frames are never redrawn.
+public struct Pose: Equatable {
+    public var bodyDY = 0.0
+    public var leftArm = 0.0
+    public var rightArm = 0.0
+    public var feet = [0.0, 0.0, 0.0, 0.0]
+    public var eyeX = 0.0
+    public var eyeY = 0.0
+    public var lid = 0.0
+    public var eyes = EyeStyle.normal
+    public var prop = Prop.none
+    public var presence = 0.0
+    public var readLine = 0
+    public var readX = 0.0
+    public var pageTurn: Double?
+    public var screen = ScreenMode.code
+    public var tick = 0
+    public var cursorOn = true
+    public var leftKey = 0.0
+    public var rightKey = 0.0
+    public var magX = 0.0
+    public var magY = 0.0
+    public var badge = Badge.none
+    public var dots: Int?
+    public var sleepZ: Int?
+    public var confetti: Double?
+    public var agents = 0
+    public var agentBob = 0
+    /// Finger currently pressing a key (0…2), -1 when resting.
+    public var leftFinger = -1
+    public var rightFinger = -1
+    /// Raised arm gestures: waving for attention, hand at the chin, cheering.
+    public var wave: Int?
+    public var chin = false
+    public var cheer = false
+    public init() {}
+}
+
+public struct DirectorInput {
+    public var scene: PetScene = .idle
+    public var reduceMotion = false
+    public var gazeX = 0.0          // cursor direction, source pixels
+    public var gazeY = 0.0
+    public var cursorNear = false
+    public var hovering = false
+    public var dragging = false
+    public var agents = 0
+    public var idleMotion = true
+    public var props = true
+    public var speed = 1.0
+    public init() {}
+}
+
+private struct Random {
+    var state: UInt64
+    mutating func next(_ lo: Double, _ hi: Double) -> Double {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return lo + (hi - lo) * Double(state >> 33) / Double(1 << 31)
+    }
+}
+
+/// Time based choreography. All motion derives from elapsed monotonic time, never from tick counts.
+public struct Director {
+    public private(set) var scene: PetScene = .idle
+    public private(set) var prop: Prop = .none
+    public private(set) var presence = 0.0
+    private var sceneStart = 0.0
+    private var now = 0.0
+    private var started = false
+    private var rng: Random
+
+    private var nextBlink = 3.0
+    private var blinkStart: Double?
+
+    private var readLine = 0
+    private var lineStart = 0.0
+    private var lineDuration = 0.7
+    private var regression = false
+    private var turn: Double?
+    public private(set) var pagesTurned = 0
+
+    private var hoverBlend = 0.0
+    private var wasHovering = false
+    private var hopStart: Double?
+    private var wasDragging = false
+    private var landStart: Double?
+    private var gazeX = 0.0
+    private var gazeY = 0.0
+
+    public init(seed: UInt64 = 7) { rng = Random(state: seed) }
+
+    static let lineHold = 0.11, saccade = 0.08, turnDuration = 0.75
+    /// Seconds a finished tool's prop stays up so consecutive calls do not flap the book shut.
+    static let linger = 2.5
+
+    public static func enterDuration(_ p: Prop) -> Double { p == .book ? 0.8 : p == .laptop ? 0.45 : 0.3 }
+    public static func exitDuration(_ p: Prop) -> Double { p == .book ? 0.45 : 0.3 }
+
+    private mutating func resolveScene(_ wanted: PetScene, at t: Double) {
+        if wanted == scene { lingerStart = nil; return }
+        if scene.isWork && wanted == .thinking {
+            if lingerStart == nil { lingerStart = t }
+            if t - lingerStart! < Self.linger { return }
+        } else if scene.isWork && !wanted.interrupts && !wanted.isWork {
+            // Very short calls still show a brief hint of the prop.
+            if t - sceneStart < 0.7 { return }
+        }
+        lingerStart = nil
+        scene = wanted
+        sceneStart = t
+        if wanted.prop == .book { startLine(0, at: t + Self.enterDuration(.book)) }
+    }
+    private var lingerStart: Double?
+
+    private mutating func startLine(_ line: Int, at t: Double) {
+        readLine = line
+        lineStart = t
+        lineDuration = rng.next(0.5, 0.85)
+        regression = rng.next(0, 1) < 0.18
+    }
+
+    public mutating func update(_ input: DirectorInput, at t: Double) -> Pose {
+        let dt = started ? min(max(t - now, 0), 0.25) * input.speed : 0
+        if !started { started = true; sceneStart = t; nextBlink = t + 2.5 }
+        now = t
+        resolveScene(input.scene, at: t)
+
+        // Prop presence is one value moving toward 0 or 1, so any interruption reverses cleanly.
+        let wantedProp: Prop = input.props ? scene.prop : .none
+        if input.reduceMotion {
+            prop = wantedProp; presence = wantedProp == .none ? 0 : 1; turn = nil
+        } else if prop != wantedProp {
+            if turn != nil {
+                turn! += dt / 0.15
+                if turn! >= 1 { turn = nil }
+            }
+            let exit = scene.interrupts ? 0.15 : Self.exitDuration(prop)
+            presence = prop == .none ? 0 : max(0, presence - dt / exit)
+            if presence == 0 {
+                prop = wantedProp
+                turn = nil
+                if prop == .book { startLine(0, at: t + Self.enterDuration(.book)) }
+            }
+        } else if prop != .none {
+            presence = min(1, presence + dt / Self.enterDuration(prop))
+        }
+
+        var p = Pose()
+        p.prop = prop
+        p.presence = presence
+        p.agents = scene == .agents || input.agents > 0 ? input.agents : 0
+        let still = input.reduceMotion
+        let age = t - sceneStart
+
+        // Blink runs independently of every other motion.
+        if !still {
+            if blinkStart == nil && t >= nextBlink { blinkStart = t }
+            if let b = blinkStart {
+                let e = t - b
+                if e >= 0.12 { blinkStart = nil; nextBlink = t + rng.next(2.4, 6.0) }
+                else { p.lid = e < 0.03 || e > 0.09 ? 0.5 : 1 }
+            }
+        }
+
+        // Hover: curious look up plus one small hop.
+        if input.hovering && !wasHovering && !still { hopStart = t }
+        wasHovering = input.hovering
+        hoverBlend = input.hovering ? min(1, hoverBlend + dt / 0.15) : max(0, hoverBlend - dt / 0.4)
+        if still { hoverBlend = input.hovering ? 1 : 0 }
+
+        // Cursor gaze, exponentially smoothed (time constant 120 ms).
+        let k = still ? 1 : 1 - exp(-dt / 0.12)
+        gazeX += (input.gazeX - gazeX) * k
+        gazeY += (input.gazeY - gazeY) * k
+
+        var workX = 0.0, workY = 0.0
+        var cursorFollows = false
+
+        switch scene {
+        case .idle:
+            cursorFollows = input.cursorNear
+            if !still && input.idleMotion {
+                p.bodyDY = sin(t * 1.9) > 0.35 ? 1 : 0
+                // Now and then: a glance to each side, or a tapping foot.
+                let phase = t.truncatingRemainder(dividingBy: 13)
+                if !input.cursorNear && phase > 6 && phase < 7.6 { workX = phase < 6.8 ? -3 : 3 }
+                if phase > 10 && phase < 11.2 { p.feet[3] = Int(t / 0.15) % 2 == 0 ? -2 : 0 }
+            }
+        case .sleep:
+            p.lid = 1
+            p.bodyDY = 4 + (still || sin(t * 1.1) < 0.3 ? 0 : 1)
+            p.sleepZ = still ? 0 : Int(t / 0.6) % 4
+        case .thinking:
+            workX = still ? 0 : sin(t * 0.9) * 2
+            workY = -2
+            p.dots = still ? 1 : Int(t / 0.35) % 3
+            p.chin = true
+            if !still { p.bodyDY = sin(t * 3) > 0.7 ? -1 : 0 }
+        case .read:
+            updateReading(&p, input: input, t: t, dt: dt, x: &workX, y: &workY)
+        case .readCode:
+            let cycle = still ? 0.3 : (t / 0.9).truncatingRemainder(dividingBy: 1)
+            workX = -3 + 6 * min(1, cycle / 0.8)
+            workY = 3
+            p.tick = still ? 0 : Int(t / 0.9)
+            p.readLine = still ? 0 : Int(t / 0.9) % 4
+        case .compare:
+            let c = still ? 0 : sin(t * 2.1)
+            workX = c > 0.25 ? 4 : c < -0.25 ? -4 : workX
+            if still { workX = -4 }
+            workY = 3
+            p.readLine = still ? 0 : Int(t / 0.8) % 4
+        case .write:
+            p.screen = .code
+            let typing = still ? false : (t.truncatingRemainder(dividingBy: 3.4) < 2.6)
+            if typing {
+                // Hands alternate at slightly different rates; single fingers strike in a loose order.
+                let left = Int(t / 0.11), right = Int((t + 0.05) / 0.14)
+                p.leftKey = left % 4 == 3 ? 1 : 0
+                p.rightKey = right % 5 == 4 ? 1 : 0
+                p.leftFinger = left % 4 == 3 ? -1 : [0, 2, 1, 2, 0, 1, 1][left % 7]
+                p.rightFinger = right % 5 == 4 ? -1 : [2, 0, 1, 0, 2][(right * 3) % 5]
+            }
+            workX = typing ? sin(t * 2.3) * 1.5 : 1
+            workY = typing && t.truncatingRemainder(dividingBy: 1.7) > 1.2 ? 4 : 2.5
+            p.tick = still ? 6 : Int(age / 0.22)
+            p.cursorOn = still || Int(t / 0.5) % 2 == 0
+        case .terminal, .test:
+            p.screen = scene == .test ? .test : .terminal
+            workX = still ? 0 : sin(t * 1.3) * 2
+            workY = 3
+            p.tick = still ? 3 : Int(t / (scene == .test ? 0.12 : 0.4))
+            p.cursorOn = still || Int(t / 0.5) % 2 == 0
+        case .browser:
+            p.screen = .browser
+            let c = still ? 0 : (t / 2.4).truncatingRemainder(dividingBy: 1)
+            workX = -3 + 6 * ((c * 3).truncatingRemainder(dividingBy: 1))
+            workY = 2 + (c * 3).rounded(.down) * 0.8
+            p.tick = still ? 0 : Int(t / 1.2)
+        case .search:
+            p.magX = still ? 0 : sin(t * 1.8) * 13
+            p.magY = still ? 0 : sin(t * 3.6) * 2.5
+            workX = p.magX / 13 * 4
+            workY = 3 + p.magY / 3
+        case .build:
+            p.tick = still ? 2 : Int(t / 0.45) % 5
+            workX = still ? 2 : Double(p.tick % 3) * 2
+            workY = 3
+        case .mcp:
+            p.tick = still ? 3 : Int(t / 0.09)
+            workX = still ? 3 : 2 + 2 * sin(t * 2.5)
+            workY = 1
+        case .agents:
+            p.agentBob = still ? 0 : Int(t / 0.4) % 2
+            workX = still ? 0 : (sin(t * 1.2) > 0 ? 4 : -4)
+            workY = 2
+        case .permission:
+            p.badge = .permission
+            // A short wave every few seconds, otherwise calm.
+            if !still && age.truncatingRemainder(dividingBy: 3.2) < 1.1 { p.wave = Int(age / 0.18) % 2 }
+            else if still { p.wave = 0 }
+        case .error:
+            p.badge = .error
+            // One short reaction, then a calm pose with the symbol.
+            if age < 0.9 { p.eyes = .cross }
+            if !still && age < 0.25 { p.bodyDY = 1 }
+            workY = 2
+            p.leftArm = 3; p.rightArm = 3
+        case .done:
+            if age < 1.8 {
+                p.eyes = .happy
+                if !still {
+                    p.bodyDY = age < 0.6 ? -(sin(age / 0.6 * .pi) * 7).rounded() : 0
+                    p.confetti = min(1, age / 1.8)
+                    p.feet = age < 0.6 ? [2, 0, 0, 2] : p.feet
+                    p.cheer = true
+                }
+            }
+        case .offline:
+            p.badge = .offline
+            workY = 1
+        }
+
+        // Compose the gaze: work target, cursor when idle, hover glance on top.
+        var x = workX, y = workY
+        if cursorFollows { x = gazeX; y = gazeY }
+        let hx = input.gazeX == 0 && input.gazeY == 0 ? 0 : gazeX
+        let hy = min(gazeY, -1)
+        x += (hx - x) * hoverBlend
+        y += (hy - y) * hoverBlend
+        if scene == .sleep { x = 0; y = 0 }
+        p.eyeX = (x * 2).rounded() / 2
+        p.eyeY = (y * 2).rounded() / 2
+
+        if let h = hopStart {
+            let e = (t - h) / 0.32
+            if e >= 1 || still { hopStart = nil }
+            else if prop == .none {
+                p.bodyDY -= (sin(e * .pi) * 3).rounded()
+                p.leftArm -= 1; p.rightArm -= 1
+            }
+        }
+
+        // Drag tucks the legs; release plays a tiny landing. Both overlay the work state.
+        if input.dragging {
+            p.feet = [-2, -3, -3, -2]
+            p.leftArm = -4; p.rightArm = -4
+            p.bodyDY = -2
+            p.eyes = .normal
+            p.chin = false; p.cheer = false; p.wave = nil
+            wasDragging = true
+        } else if wasDragging {
+            wasDragging = false
+            if !still { landStart = t }
+        }
+        if let l = landStart {
+            if t - l >= 0.22 { landStart = nil }
+            else { p.bodyDY = t - l < 0.11 ? 2 : 1 }
+        }
+
+        // Pixel alignment.
+        p.presence = (p.presence * 40).rounded() / 40
+        p.magX = p.magX.rounded()
+        p.magY = p.magY.rounded()
+        p.readX = (p.readX * 24).rounded() / 24
+        p.pageTurn = p.pageTurn.map { ($0 * 30).rounded() / 30 }
+        p.confetti = p.confetti.map { ($0 * 30).rounded() / 30 }
+        return p
+    }
+
+    private mutating func updateReading(_ p: inout Pose, input: DirectorInput, t: Double, dt: Double, x: inout Double, y: inout Double) {
+        guard input.props else { x = 0; y = 3; return }
+        if input.reduceMotion { p.readLine = 0; p.readX = 0.5; x = -2; y = 2.5; return }
+        if prop != .book || presence < 1 {
+            // Orient, reach and open: the eyes follow the cover's edge.
+            let o = prop == .book ? presence : 0
+            x = o < 0.35 ? 0 : 4 - 8 * (o - 0.35) / 0.65
+            y = 3
+            lineStart = t
+            return
+        }
+        // Resting arms and the hand that turns the page.
+        if var u = turn {
+            u += dt / Self.turnDuration
+            if u >= 1 {
+                turn = nil
+                pagesTurned += 1
+                startLine(0, at: t + 0.12)
+            } else {
+                turn = u
+                p.pageTurn = u
+                p.readLine = -1
+                x = 4 * cos(.pi * u)
+                y = 3 - 2 * sin(.pi * u)
+                return
+            }
+        }
+        var elapsed = max(0, t - lineStart)
+        if elapsed >= lineDuration + Self.lineHold + Self.saccade {
+            if readLine >= 5 {
+                turn = 0
+                p.pageTurn = 0
+                p.readLine = -1
+                x = 4; y = 3
+                return
+            }
+            startLine(readLine + 1, at: t)
+            elapsed = 0
+        }
+        var u = min(1, elapsed / lineDuration)
+        if regression && u > 0.55 && u < 0.7 { u -= 0.25 }
+        let left = readLine < 3
+        let from = left ? -4.0 : 0.5
+        var gx = from + 3.5 * u
+        var gy = 2.0 + Double(readLine % 3)
+        if elapsed > lineDuration + Self.lineHold {
+            // Saccade back to the start of the next line.
+            let s = min(1, (elapsed - lineDuration - Self.lineHold) / Self.saccade)
+            let next = (readLine + 1) % 6
+            let nx = next < 3 ? -4.0 : 0.5
+            gx += (nx - gx) * s
+            gy += (2.0 + Double(next % 3) - gy) * s
+        }
+        p.readLine = readLine
+        p.readX = u
+        x = gx
+        y = gy
+    }
+}
+
+public enum Gaze {
+    /// Cursor direction in source pixels from screen-space offset (y pointing down), with dead zone,
+    /// eight directions and angular hysteresis.
+    public static func direction(dx: Double, dy: Double, previousSector: inout Int?, deadZone: Double = 10, proximity: Double = 200) -> (x: Double, y: Double) {
+        let d = (dx * dx + dy * dy).squareRoot()
+        if d < deadZone || d > proximity { previousSector = nil; return (0, 0) }
+        let angle = atan2(dy, dx)
+        let step = Double.pi / 4
+        var sector = Int((angle / step).rounded())
+        sector = (sector + 8) % 8
+        if let prev = previousSector, prev != sector {
+            var diff = angle - Double(prev) * step
+            while diff > .pi { diff -= 2 * .pi }
+            while diff < -.pi { diff += 2 * .pi }
+            if abs(diff) < step / 2 + 0.2 { sector = prev }
+        }
+        previousSector = sector
+        let strength = min(1, (d - deadZone) / 60)
+        return (cos(Double(sector) * step) * 3.5 * max(0.5, strength), sin(Double(sector) * step) * 3 * max(0.5, strength))
+    }
+}
