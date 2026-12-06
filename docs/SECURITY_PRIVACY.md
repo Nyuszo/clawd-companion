@@ -27,7 +27,7 @@ Nur auf ausdrückliche Aktion. Sicherung (0600) vor jeder Änderung unter `~/Lib
 Ad-hoc signiert. Keine Developer ID, **nicht notarisiert**; `spctl` lehnt die App ab. Sie wurde lokal gebaut und startet deshalb ohne Eingriff in Gatekeeper.
 
 ## Lizenz und Marken
-Privates Projekt. Keine Fremdbibliotheken, nur Apple-Frameworks. Die Grafiken werden vom eigenen Code gezeichnet, nach den Proportionen des bereitgestellten Designpakets. „Claude“ ist eine Marke von Anthropic; vor einer Veröffentlichung Name und Figur prüfen.
+Inoffizielles Fanprojekt. Keine Fremdbibliotheken: unter macOS nur Apple-Frameworks, unter Windows und Linux nur die Go-Standardbibliothek. Die Grafiken werden vom eigenen Code gezeichnet, nach den Proportionen des bereitgestellten Designpakets. „Claude“ ist eine Marke von Anthropic. Name und Figur wurden nicht markenrechtlich geprüft; eine Lizenz ist noch nicht festgelegt.
 
 ## Windows und Linux
 Eigene Umsetzung in `ports/` (Go, nur Standardbibliothek). Sie überträgt noch weniger: keinen Projektordner und keine Aufgabentitel. Die Claude-Einstellungen werden nicht verändert; das Programm schreibt nur eine eigene Hook-Datei, die du mit `claude --settings` lädst. Der Socket liegt in einem Ordner nur für dein Benutzerkonto; unter Windows regeln die Rechte deines Benutzerprofils den Zugriff. Die Gegenstelle am Socket wird dort nicht geprüft. Diese Programme sind auf den Zielsystemen noch nicht getestet.
