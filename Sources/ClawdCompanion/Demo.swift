@@ -97,6 +97,8 @@ enum Snapshot {
             ("Build", pose(.build, after: 2.1)), ("MCP", pose(.mcp, after: 1.5)), ("Agents", pose(.agents, after: 1, agents: 5)),
             ("Thinking", pose(.thinking, after: 1)), ("Permission", pose(.permission, after: 1)), ("Error", pose(.error, after: 0.5)),
             ("Done", pose(.done, after: 0.35)), ("Sleep", pose(.sleep, after: 1.5)), ("Offline", pose(.offline, after: 1)),
+            ("Compact, loose", pose(.compacting, after: 0.5)), ("Compact, press", pose(.compacting, after: 1.0)), ("Compact, block", pose(.compacting, after: 1.4)),
+            ("Permission, 2nd", pose(.permission, after: 2.0)), ("Idle spark", pose(.idle, after: 25.2)),
         ]
         let cols = 6, cw = 400, ch = 372
         let rows = (items.count + cols - 1) / cols

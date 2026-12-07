@@ -55,6 +55,8 @@ public struct Narrator {
             if others > 0 { detail = (detail.map { $0 + " " } ?? "") + "+\(others)" }
             return make(requested(c), detail)
         case .thinking: return make(session.lastResultDenied ? "Denied" : "Thinking")
+        case .compacting: return make("Compacting context")
+        case .asking: return make("Waiting for your answer", important: true, work: false)
         case .replyReady: return make("Done", important: true, work: false)
         case .stale: return make("No updates")
         case .idle: return make("Ready", work: false)
@@ -82,6 +84,8 @@ public struct Narrator {
         case .replyFailed: what = "API error"
         case .sessionEnd: what = "Session ended"
         case .modelChanged: what = "Model changed"
+        case .compactStarted: what = "Compacting context"
+        case .compactFinished: what = "Context compacted"
         }
         var extra: [String] = []
         if let tg = target(c) { extra.append(tg) } else if let tool = e.tool { extra.append(Classifier.displayTool(tool)) }

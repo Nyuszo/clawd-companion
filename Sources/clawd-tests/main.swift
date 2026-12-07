@@ -358,5 +358,82 @@ do {
     check((try? DiscordClient(directory: dir + "/none").set(nil, appID: "123456789012345678")) == nil, "D07 Discord not running is an error, not a crash")
 }
 
+// Model from the session log, permission display, compaction
+do {
+    let log = NSTemporaryDirectory() + "clawd-log-\(getpid()).jsonl"
+    defer { try? FileManager.default.removeItem(atPath: log) }
+    let lines = [#"{"type":"user","message":{"content":"SECRETPROMPT claude-fake-1"}}"#,
+                 #"{"type":"assistant","isSidechain":false,"message":{"model":"claude-sonnet-5-5","content":"SECRETREPLY"}}"#,
+                 #"{"type":"assistant","isSidechain":true,"message":{"model":"claude-haiku-5-5"}}"#,
+                 #"{"type":"assistant","isSidechain":false,"message":{"model":"<synthetic>"}}"#]
+    try! (lines.joined(separator: "\n") + "\n").write(toFile: log, atomically: true, encoding: .utf8)
+    let e = hook("PreToolUse", ["tool_name": "Read", "tool_use_id": "m1", "transcript_path": log], at: 1)
+    check(e.model == "claude-sonnet-5-5", "M01 model of the main session read from its log")
+    let wire = String(decoding: e.encoded()!, as: UTF8.self)
+    check(!wire.contains("SECRET") && !wire.contains("jsonl"), "M02 nothing else from the log leaves the hook")
+    check(hook("PreToolUse", ["tool_name": "Read", "agent_id": "a", "transcript_path": log], at: 1).model == nil, "M03 subagent events do not read the log")
+    check(hook("UserPromptSubmit", ["transcript_path": log], at: 1).model == nil, "M04 no stale model right after a prompt")
+    check(hook("Stop", ["transcript_path": log + ".missing.jsonl"], at: 1).model == nil, "M05 missing log is harmless")
+
+    func bash(_ event: String, _ id: String?, _ t: Double) -> ActivityEvent {
+        var d: [String: Any] = ["tool_name": "Bash", "tool_input": ["command": "ls"]]
+        if let id = id { d["tool_use_id"] = id }
+        return hook(event, d, at: t)
+    }
+    func waiting(_ s: SessionStore) -> Bool { if case .permission = s.status(of: s.sessions["s1"]!, now: 5) { return true }; return false }
+    var p = SessionStore()
+    p.apply(bash("PreToolUse", "quick", 1), now: 1)
+    p.apply(bash("PreToolUse", "asks", 2), now: 2)
+    p.apply(bash("PermissionRequest", nil, 3), now: 3)
+    p.apply(bash("PostToolUse", "quick", 4), now: 4)
+    check(waiting(p), "P01 a parallel call of the same tool does not hide the request")
+    p.apply(bash("PostToolUse", "asks", 5), now: 5)
+    check(!waiting(p), "P02 request cleared when its own call returns")
+
+    check(HookNormalizer.normalize(payload(["hook_event_name": "Notification", "session_id": "s1", "notification_type": "idle_prompt"]), now: 1) == nil,
+          "P03 other notifications ignored")
+    let n = hook("Notification", ["notification_type": "permission_prompt", "message": "SECRETMESSAGE"], at: 2)
+    check(n.kind == .permissionRequired && !String(decoding: n.encoded()!, as: UTF8.self).contains("SECRET"), "P04 permission notification, text dropped")
+    var q = SessionStore()
+    q.apply(hook("UserPromptSubmit", at: 1), now: 1)
+    q.apply(n, now: 2)
+    check(waiting(q), "P05 notification alone shows the request")
+    q.apply(bash("PostToolUse", "x", 3), now: 3)
+    check(!waiting(q), "P06 and is cleared by the next result")
+
+    var a = SessionStore()
+    a.apply(hook("PreToolUse", ["tool_name": "mcp__computer-use__request_access", "tool_use_id": "g"], at: 1), now: 1)
+    check(waiting(a), "P07 access dialogs count as waiting for you")
+
+    var c = SessionStore()
+    c.apply(hook("UserPromptSubmit", at: 1), now: 1)
+    c.apply(hook("PreCompact", ["trigger": "auto", "custom_instructions": "SECRET"], at: 2), now: 2)
+    check(c.status(of: c.sessions["s1"]!, now: 3) == .compacting, "C01 compaction shown")
+    check(PetScene.from(status: .compacting, session: c.sessions["s1"], codeAsSheet: false, idleFor: 0, sleepAfter: 300) == .compacting, "C02 own scene")
+    check(DiscordActivity.text(for: .compacting) == "Compacting context", "C03 Discord text")
+    c.apply(hook("PostCompact", ["trigger": "auto", "compact_summary": "SECRET"], at: 4), now: 4)
+    check(c.status(of: c.sessions["s1"]!, now: 5) == .thinking, "C04 ends with PostCompact")
+    check(HookConfig.events.contains("PreCompact") && HookConfig.events.contains("PostCompact") && HookConfig.events.contains("Notification"),
+          "C05 new events are registered")
+}
+
+// A reply that ends in a question leaves the buttons up
+do {
+    func stop(_ text: String, _ t: Double) -> ActivityEvent { hook("Stop", ["last_assistant_message": text], at: t) }
+    check(stop("Fertig.\n\nSoll ich **veröffentlichen?**\n", 1).asks == true, "Q01 closing question detected")
+    check(stop("Why? Because.\nDone.", 1).asks == nil, "Q02 a question earlier in the reply does not count")
+    check(!String(decoding: stop("SECRETTEXT?", 1).encoded()!, as: UTF8.self).contains("SECRET"), "Q03 only yes or no leaves the hook")
+    var s = SessionStore()
+    s.apply(hook("UserPromptSubmit", at: 1), now: 1)
+    s.apply(stop("Publish now?", 2), now: 2)
+    func status(_ now: Double) -> SessionStatus { s.status(of: s.sessions["s1"]!, now: now) }
+    check(status(100) == .asking, "Q04 stays visible until answered")
+    check(PetScene.from(status: .asking, session: s.sessions["s1"], codeAsSheet: false, idleFor: 100, sleepAfter: 50) == .permission, "Q05 pet holds up the buttons")
+    check(DiscordActivity.text(for: .asking) == "Waiting for an answer", "Q06 Discord text")
+    check(status(2000) == .idle, "Q07 given up after half an hour")
+    s.apply(hook("UserPromptSubmit", at: 3), now: 3)
+    check(status(4) == .thinking, "Q08 cleared by the answer")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

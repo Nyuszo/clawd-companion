@@ -23,6 +23,8 @@ public struct SessionState: Equatable {
     public var agents: Set<String> = []
     public var tasks: [String: (title: String?, done: Bool)] = [:]
     public var turnActive = false
+    public var compactingSince: Double?
+    public var askedAt: Double?
     public var lastResult: ToolCall?
     public var lastResultFailed = false
     public var lastResultDenied = false
@@ -50,7 +52,9 @@ public enum SessionStatus: Equatable {
     case failed(ToolCall?)
     case working(ToolCall)
     case thinking
+    case compacting
     case replyReady
+    case asking
     case stale(ToolCall?)
     case idle
     case ended
@@ -60,9 +64,9 @@ public enum SessionStatus: Equatable {
         switch self {
         case .permission: return 7
         case .failed: return 6
-        case .working: return 5
+        case .working, .compacting: return 5
         case .thinking: return 4
-        case .replyReady: return 3
+        case .replyReady, .asking: return 3
         case .stale: return 2
         case .idle: return 1
         case .ended: return 0
@@ -113,9 +117,18 @@ public struct SessionStore {
         // Events that belong to a turn which has already been closed must not reopen it.
         let late = e.timestamp < s.turnBoundary
 
+        // Anything that shows Claude moving on ends a compaction whose PostCompact never arrived.
+        if [.sessionStart, .promptSubmitted, .toolRequested, .replyReady, .replyFailed, .sessionEnd].contains(e.kind) { s.compactingSince = nil }
+
+        if [.promptSubmitted, .toolRequested, .replyFailed, .sessionEnd].contains(e.kind) && !late { s.askedAt = nil }
+
         switch e.kind {
         case .sessionStart, .modelChanged:
             break
+        case .compactStarted:
+            if !late { s.compactingSince = now }
+        case .compactFinished:
+            s.compactingSince = nil
         case .sessionEnd:
             s.endedAt = e.timestamp
             s.activeCalls = []; s.permission = nil; s.agents = []; s.turnActive = false
@@ -130,6 +143,7 @@ public struct SessionStore {
             if !late && !alreadyDone {
                 s.turnActive = true; s.replyAt = nil; s.errorAt = nil
                 s.activeCalls.removeAll { $0.key == key }
+                if s.permission?.tool == "?" { s.permission = nil }
                 s.activeCalls.append(call)
                 if s.activeCalls.count > 32 { s.activeCalls.removeFirst() }
                 if call.classification == .question { s.permission = call }
@@ -138,8 +152,12 @@ public struct SessionStore {
             // PermissionRequest carries no tool_use_id; drop it if that tool already returned later.
             if !late && (s.resultTimes[call.tool] ?? 0) < e.timestamp {
                 var p = call
-                if p.target == nil { p.target = s.activeCalls.last { $0.tool == p.tool }?.target }
-                s.permission = p
+                if let asking = s.activeCalls.last(where: { $0.tool == p.tool }) {
+                    p.key = asking.key
+                    if p.target == nil { p.target = asking.target }
+                }
+                // The later notification names no tool, so it never replaces a more precise request.
+                if p.tool != "?" || s.permission == nil { s.permission = p }
                 s.turnActive = true
             }
         case .permissionDenied, .toolReturned, .toolFailed:
@@ -150,7 +168,11 @@ public struct SessionStore {
             }
             s.activeCalls.removeAll { $0.key == (match?.key ?? key) }
             s.resultTimes[call.tool] = max(s.resultTimes[call.tool] ?? 0, e.timestamp)
-            if let p = s.permission, p.tool == call.tool, p.timestamp <= e.timestamp { s.permission = nil }
+            if let p = s.permission, p.timestamp <= e.timestamp {
+                // Only the asking call itself answers the request, unless no other call of that tool is left.
+                let answered = p.tool == call.tool && (match?.key == p.key || !s.activeCalls.contains { $0.tool == p.tool })
+                if p.tool == "?" || answered { s.permission = nil }
+            }
             if !late {
                 s.lastResult = match.map { m in var c = call; c.target = call.target ?? m.target; return c } ?? call
                 s.lastResultFailed = e.kind == .toolFailed
@@ -174,6 +196,7 @@ public struct SessionStore {
                 s.activeCalls = []; s.permission = nil; s.turnActive = false
                 if e.kind == .replyReady {
                     s.replyAt = now; s.replyUnseen = true; s.errorAt = nil
+                    s.askedAt = e.asks == true ? now : nil
                 } else {
                     s.errorAt = now; s.errorCategory = e.errorCategory
                     s.lastResult = nil; s.lastResultFailed = true
@@ -191,8 +214,11 @@ public struct SessionStore {
         // A pending decision stays visible; it only turns stale after a long silence.
         if let p = s.permission { return silent > staleAfter * 15 ? .stale(p) : .permission(p) }
         if let t = s.errorAt, now - t < errorShownFor { return .failed(s.lastResult) }
+        if let t = s.compactingSince, now - t < 600 { return .compacting }
         if let c = s.activeCalls.last { return silent > staleAfter ? .stale(c) : .working(c) }
         if s.turnActive { return silent > staleAfter ? .stale(s.lastResult) : .thinking }
+        // An open question outlasts the short "done" cheer, but not for ever.
+        if let t = s.askedAt, now - t < 1800 { return .asking }
         if let t = s.replyAt, now - t < replyShownFor { return .replyReady }
         return .idle
     }

@@ -76,7 +76,10 @@ public enum Classifier {
         case "Agent", "Task", "Workflow", "SendMessage": return .agent
         case "AskUserQuestion", "ExitPlanMode": return .question
         default:
-            return tool.hasPrefix("mcp__") ? .mcp : .unknown
+            guard tool.hasPrefix("mcp__") else { return .unknown }
+            // These open a dialog and wait for the user; no permission hook fires for them.
+            let asks = ["__request_access", "__request_full_control", "__request_directory", "__propose_branch"]
+            return asks.contains { tool.hasSuffix($0) } ? .question : .mcp
         }
     }
 
@@ -91,8 +94,35 @@ public enum Classifier {
     }
 }
 
+/// Looks at the end of a session log for one thing only: the model id of the latest main reply.
+enum TranscriptModel {
+    static let tail: UInt64 = 512 * 1024
+
+    static func last(_ path: String) -> String? {
+        guard path.hasSuffix(".jsonl"), let file = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? file.close() }
+        guard let size = try? file.seekToEnd(), (try? file.seek(toOffset: size > tail ? size - tail : 0)) != nil,
+              let data = try? file.readToEnd() else { return nil }
+        for line in data.split(separator: 10).reversed() {
+            guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                  obj["type"] as? String == "assistant", obj["isSidechain"] as? Bool != true,
+                  let model = (obj["message"] as? [String: Any])?["model"] as? String,
+                  model.hasPrefix("claude-"), model.count <= 64,
+                  model.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._[]".contains($0)) }) else { continue }
+            return model
+        }
+        return nil
+    }
+}
+
 public enum HookNormalizer {
     public static let maxInputBytes = 16 * 1024 * 1024
+
+    /// True if the last line of a reply is a question, ignoring Markdown and brackets after the mark.
+    static func endsInQuestion(_ reply: String) -> Bool {
+        let tail = String(reply.suffix(300)).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "*_`\"'“”)]")))
+        return tail.hasSuffix("?") || tail.hasSuffix("？")
+    }
 
     /// Maps a documented Claude Code hook payload to the reduced record. Unknown events yield nil.
     public static func normalize(_ data: Data, now: Double = Date().timeIntervalSince1970) -> ActivityEvent? {
@@ -107,8 +137,11 @@ public enum HookNormalizer {
             "PostToolUse": .toolReturned, "PostToolUseFailure": .toolFailed, "SubagentStart": .agentStarted,
             "SubagentStop": .agentStopped, "TaskCreated": .taskCreated, "TaskCompleted": .taskCompleted,
             "Stop": .replyReady, "StopFailure": .replyFailed, "PostModelSwitch": .modelChanged,
+            "PreCompact": .compactStarted, "PostCompact": .compactFinished, "Notification": .permissionRequired,
         ]
         guard let kind = kinds[name] else { return nil }
+        // Only notifications that mean "a dialog is waiting"; their text is never forwarded.
+        if name == "Notification" && !["permission_prompt", "elicitation_dialog"].contains(obj["notification_type"] as? String ?? "") { return nil }
         var e = ActivityEvent(sessionID: session, timestamp: now, kind: kind)
         // A submitted prompt only suggests that processing follows.
         if kind == .promptSubmitted { e.confidence = .inferred }
@@ -123,6 +156,12 @@ public enum HookNormalizer {
         // Model: only sent at session start and on a model switch. Effort: sent with tool events and Stop.
         e.model = str(kind == .modelChanged ? "to_model" : "model", 64)
         if let level = (obj["effort"] as? [String: Any])?["level"] as? String, ActivityEvent.efforts.contains(level) { e.effort = level }
+        // Sessions that were already open never report their model, but their log names it on every reply.
+        // Not right after a prompt: the log still holds the previous model then.
+        let afterReply: [ActivityEvent.Kind] = [.toolRequested, .permissionRequired, .toolReturned, .toolFailed, .replyReady, .compactStarted]
+        if e.model == nil, e.agentID == nil, afterReply.contains(kind), let path = obj["transcript_path"] as? String {
+            e.model = TranscriptModel.last(path)
+        }
         e.toolUseID = str("tool_use_id")
         e.taskID = str("task_id")
         if kind == .taskCreated || kind == .taskCompleted, let subject = str("task_subject", 80) {
@@ -147,6 +186,7 @@ public enum HookNormalizer {
         if kind == .toolFailed {
             e.errorCategory = (obj["is_interrupt"] as? Bool == true) ? "interrupted" : "tool_error"
         }
+        if kind == .replyReady, e.agentID == nil, let reply = obj["last_assistant_message"] as? String, endsInQuestion(reply) { e.asks = true }
         if kind == .replyFailed { e.errorCategory = str("error_type", 40) ?? "api_error" }
         return e
     }

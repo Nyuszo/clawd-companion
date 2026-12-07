@@ -6,7 +6,7 @@ public struct HookConfig {
     public static let events = [
         "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PermissionDenied",
         "PostToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted",
-        "Stop", "StopFailure", "PostModelSwitch",
+        "Stop", "StopFailure", "PostModelSwitch", "PreCompact", "PostCompact", "Notification",
     ]
     /// Marks an entry as ours. Matched as a path suffix so a moved home directory is still recognised.
     public static let marker = "ClawdCompanion/bin/clawd-hook"

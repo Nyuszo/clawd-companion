@@ -13,9 +13,9 @@ Get the files from the [latest release](https://github.com/Nyuszo/clawd-companio
 
 | System | File | Status |
 |---|---|---|
-| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.3.0.dmg` | built and tested on one Mac |
-| Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features |
-| Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features |
+| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.4.0.dmg` | built and tested on one Mac |
+| Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features (3.3.0) |
+| Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features (3.3.0) |
 
 For Windows and Linux see [ports/README.md](ports/README.md).
 
@@ -23,6 +23,10 @@ For Windows and Linux see [ports/README.md](ports/README.md).
 1. Drag the app into Applications and start it. A paw appears in the menu bar.
 2. Open **Settings** and click **Connect** (it shows the exact change first and makes a backup).
 3. Use Claude Code as usual.
+
+The pet shows reading, writing, searching, commands and agents, holds up two buttons while Claude waits for you, and presses a pile of pages together while the context is compacted.
+
+**Updating from an older version:** replace the app, then in Settings click **Disconnect** and **Connect** once so that the new hooks are added.
 
 Hover over the pet for Activity, Open Claude and Settings. Drag it anywhere. Double-click opens Claude.
 
@@ -33,7 +37,7 @@ Your Discord profile can show what Claude Code is doing, with the model and effo
 2. Copy its **Application ID**.
 3. In the pet's Settings turn on **Show activity on Discord** and paste the ID. Keep the Discord desktop app running.
 
-Everyone who can see your Discord activity can see this. File and project names are never sent. The model appears for sessions started after connecting; Claude Code does not report it for sessions that were already open.
+Everyone who can see your Discord activity can see this. File and project names are never sent. For sessions that were already open, the hook reads the model id from the session log (see docs/SECURITY_PRIVACY.md). It appears with the first tool call or reply.
 
 ## Uninstall
 ```bash

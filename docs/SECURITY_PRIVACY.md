@@ -8,6 +8,13 @@ Prompts, replies, file contents, commands, search patterns and queries, error te
 
 Commands are read briefly to guess "test" or "build" and then dropped. Suspicious file names (`.env`, key, token, secret, credential …) and files in `.ssh`, `.aws`, `.gnupg` or `secrets` are shown as "protected file". This is a pattern list, not a guarantee: a harmlessly named secret file would be shown.
 
+## Reading the session log (macOS)
+Claude Code does not tell hooks the model of a session that is already open. The hook therefore reads the last 512 KB of that session's own log (`transcript_path`) in memory and takes one value from it: the model id of the latest reply. That part of the log contains your prompts and replies. Nothing else from it is passed on, stored or sent.
+
+Notifications are used only to notice that a dialog is waiting; their text is dropped. Context compaction is noticed by its start and end; the summary and your instructions are dropped.
+
+When a reply ends, the hook looks at its last line to see whether it ends in a question mark and passes on only that yes or no, so the pet can show that an answer is expected.
+
 ## Protection
 - Local sockets only; no network listener and no outgoing network connections in the code.
 - Discord status is off by default. When you turn it on, the app hands the Discord app on your computer: the kind of work (for example "Writing"), model, effort and start time. Discord then shows it to others and loads the pet icon from this repository. No file names, project names or prompts.
