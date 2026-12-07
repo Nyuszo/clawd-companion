@@ -3,6 +3,7 @@ import ClawdCore
 
 struct SettingsView: View {
     @ObservedObject var prefs: Preferences
+    @ObservedObject var discord: DiscordStatus
     var resetPosition: () -> Void
     @State private var hookEvents: [String] = HookConfig().installedEvents()
     @State private var message = ""
@@ -35,6 +36,16 @@ struct SettingsView: View {
                     ScrollView { Text(verbatim: HookConfig().preview()).font(.system(size: 10, design: .monospaced)).textSelection(.enabled) }.frame(height: 160)
                 }
                 if !message.isEmpty { Text(verbatim: message).font(.caption).textSelection(.enabled) }
+            }
+            Section("Discord") {
+                Toggle("Show activity on Discord", isOn: $prefs.discord)
+                if prefs.discord {
+                    TextField("Application ID", text: Binding(get: { prefs.discordAppID },
+                                                             set: { prefs.discordAppID = String($0.filter(\.isNumber).prefix(22)) }))
+                    Text(verbatim: discord.message).font(.caption).textSelection(.enabled)
+                    Text("Others can see the kind of work, model and effort. No file or project names.").font(.caption).foregroundStyle(UI.muted)
+                    Link("Create an Application ID", destination: URL(string: "https://discord.com/developers/applications")!)
+                }
             }
         }
         .formStyle(.grouped)

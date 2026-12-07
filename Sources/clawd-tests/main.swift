@@ -307,5 +307,56 @@ do {
     try? FileManager.default.removeItem(atPath: dir)
 }
 
+// Discord status
+do {
+    check(ModelName.pretty("claude-sonnet-5-5") == "Sonnet 5.5" && ModelName.pretty("claude-haiku-5-5-20261001[1m]") == "Haiku 5.5"
+          && ModelName.pretty("us.anthropic.claude-opus-5-5-v1:0") == "Opus 5.5" && ModelName.pretty("other") == "other", "D01 model names")
+    let start = HookNormalizer.normalize(Data(#"{"hook_event_name":"SessionStart","session_id":"d","model":"claude-sonnet-5-5"}"#.utf8))!
+    let tool = HookNormalizer.normalize(Data(#"{"hook_event_name":"PreToolUse","session_id":"d","tool_name":"Edit","tool_use_id":"1","effort":{"level":"medium"},"tool_input":{"file_path":"/x/SecretPlan.md"}}"#.utf8))!
+    let sub = HookNormalizer.normalize(Data(#"{"hook_event_name":"PreToolUse","session_id":"d","tool_name":"Read","tool_use_id":"2","agent_id":"a","effort":{"level":"max"}}"#.utf8))!
+    var st = SessionStore()
+    for e in [start, tool, sub] { st.apply(e, now: 1) }
+    let session = st.sessions["d"]!
+    check(ModelName.label(model: session.model, effort: session.effort) == "Sonnet 5.5-medium", "D02 label from hooks, subagent ignored")
+    let switched = HookNormalizer.normalize(Data(#"{"hook_event_name":"PostModelSwitch","session_id":"d","from_model":"claude-sonnet-5-5","to_model":"claude-opus-5-5"}"#.utf8))!
+    st.apply(switched, now: 2)
+    check(st.sessions["d"]!.model == "claude-opus-5-5", "D03 model switch followed")
+    let activity = DiscordActivity(details: DiscordActivity.text(for: st.status(of: session, now: 1))!, state: "Sonnet 5.5-medium", start: 1)
+    let wire = String(decoding: DiscordClient.frame(1, activity.json), as: UTF8.self)
+    check(!wire.contains("SecretPlan") && !wire.contains("/x/") && wire.contains("Sonnet 5.5-medium"), "D04 no file names reach Discord")
+    check(DiscordClient.validAppID("123456789012345678") && !DiscordClient.validAppID("abc"), "D05 application id check")
+
+    // A stand-in Discord socket checks handshake and SET_ACTIVITY framing.
+    let dir = "/tmp/cd-\(getpid())"
+    try! FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array((dir + "/discord-ipc-0").utf8)) }
+    let server = socket(AF_UNIX, SOCK_STREAM, 0)
+    _ = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(server, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+    listen(server, 1)
+    var received: [String] = []
+    let done = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+        let c = accept(server, nil, nil)
+        for reply in [["cmd": "DISPATCH", "evt": "READY"], ["cmd": "SET_ACTIVITY"]] {
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            let n = read(c, &buffer, buffer.count)
+            if n > 8 { received.append(String(decoding: buffer[8..<n], as: UTF8.self)) }
+            let out = DiscordClient.frame(1, reply)
+            _ = out.withUnsafeBytes { write(c, $0.baseAddress, out.count) }
+        }
+        close(c)
+        done.signal()
+    }
+    let client = DiscordClient(directory: dir)
+    let ok = (try? client.set(activity, appID: "123456789012345678")) != nil
+    _ = done.wait(timeout: .now() + 3)
+    close(server)
+    check(ok && received.count == 2 && received[0].contains("123456789012345678") && received[1].contains("SET_ACTIVITY"), "D06 handshake and activity sent")
+    check((try? DiscordClient(directory: dir + "/none").set(nil, appID: "123456789012345678")) == nil, "D07 Discord not running is an error, not a crash")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

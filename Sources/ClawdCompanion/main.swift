@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var activityWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var demo: DemoPlayer?
+    private var discord: DiscordStatus!
     private let demoMode = CommandLine.arguments.contains("--demo")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             installSupportFiles()
         }
+        discord = DiscordStatus(model: model)
         pet = PetController(model: model)
         pet.onOpenActivity = { [weak self] in self?.showActivity() }
         pet.onOpenSettings = { [weak self] in self?.showSettings() }
@@ -77,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
         pet.applyPreferences()
+        // Demo data must never appear on Discord.
+        if !demoMode { discord.apply() }
     }
 
     // MARK: Menu
@@ -129,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = window("Clawd Companion", SettingsView(prefs: prefs, resetPosition: { [weak self] in self?.pet.resetPosition() }))
+            settingsWindow = window("Clawd Companion", SettingsView(prefs: prefs, discord: discord, resetPosition: { [weak self] in self?.pet.resetPosition() }))
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)

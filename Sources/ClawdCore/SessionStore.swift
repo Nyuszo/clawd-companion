@@ -15,6 +15,8 @@ public struct SessionState: Equatable {
     public var id: String
     public var source: ActivityEvent.Source = .hook
     public var projectAlias: String?
+    public var model: String?
+    public var effort: String?
     public var activeCalls: [ToolCall] = []
     public var finishedCalls: [String] = []
     public var permission: ToolCall?
@@ -94,6 +96,11 @@ public struct SessionStore {
         }
         s.source = e.source
         s.projectAlias = e.projectAlias ?? s.projectAlias
+        // A subagent may run on its own settings; show the main session's.
+        if e.agentID == nil {
+            s.model = e.model ?? s.model
+            s.effort = e.effort ?? s.effort
+        }
         s.lastSeen = now
         s.lastWall = max(s.lastWall, e.timestamp)
         s.timeline.append(e)
@@ -107,7 +114,7 @@ public struct SessionStore {
         let late = e.timestamp < s.turnBoundary
 
         switch e.kind {
-        case .sessionStart:
+        case .sessionStart, .modelChanged:
             break
         case .sessionEnd:
             s.endedAt = e.timestamp
