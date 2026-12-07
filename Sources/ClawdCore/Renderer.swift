@@ -215,6 +215,8 @@ public struct PetRenderer {
             }
         }
 
+        if let lit = p.buttons { drawButtons(pen, p, lit: lit) }
+
         // Thinking: one paw rests under the face and taps now and then.
         if p.chin && p.prop == .none {
             paw(pen, x: cx + 11, y: y + 7 - Double(p.chinTap))
@@ -225,7 +227,7 @@ public struct PetRenderer {
 
     /// True while both paws are busy holding or operating something.
     private func reaching(_ p: Pose) -> Bool {
-        p.presence > 0 && [.book, .sheet, .twoSheets, .laptop, .blocks].contains(p.prop)
+        p.presence > 0 && [.book, .sheet, .twoSheets, .laptop, .blocks, .stack].contains(p.prop)
     }
 
     /// Raised arm: one stubby nub with a rounded paw on top.
@@ -277,6 +279,7 @@ public struct PetRenderer {
         case .magnifier: drawSearch(pen, p)
         case .blocks: drawBlocks(pen, p)
         case .packets: drawPackets(pen, p)
+        case .stack: drawStack(pen, p)
         case .none: break
         }
     }
@@ -519,6 +522,48 @@ public struct PetRenderer {
         }
     }
 
+    /// The two choices of a permission dialog on a card held in the left paw.
+    private func drawButtons(_ pen: Pen, _ p: Pose, lit: Int) {
+        let cx = Self.cx, top = Self.cy + p.bodyDY + 8
+        pen.rect(cx - 22, top - 1, 44, 17, C.outline)
+        pen.rect(cx - 21, top, 42, 15, C.paper2)
+        for (i, fill) in [UInt32(0xFFFFFF), 0x161312].enumerated() {
+            let x = cx - 19 + Double(i) * 20
+            let lift = lit == i ? -1.0 : 0
+            pen.rect(x - 1, top + 2 + lift, 20, 11, lit == i ? C.gold : C.ink)
+            pen.rect(x, top + 3 + lift, 18, 9, fill)
+            pen.rect(x + 4, top + 7 + lift, 10, 1.5, i == 0 ? C.eye : C.paper)
+        }
+        paw(pen, x: cx - 23, y: top + 11)
+    }
+
+    /// Both paws squeeze a pile of pages into one small block.
+    private func drawStack(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx
+        let base = 70.0 + (1 - p.presence) * 10
+        let height = (24 - 17 * p.press).rounded()
+        let half = (17 - 7 * p.press).rounded()
+        let top = base - height
+        pen.rect(cx - half - 1, top - 1, half * 2 + 2, height + 2, C.outline)
+        pen.rect(cx - half, top, half * 2, height, C.paper)
+        // The page edges move closer together and finally become one gold block.
+        let pages = 6
+        for i in 1..<pages {
+            let y = top + height * Double(i) / Double(pages)
+            let shift = Double((i * 3) % 4) - 1.5
+            pen.rect(cx - half + 1 + shift * (1 - p.press), y, half * 2 - 2, 1, C.ink)
+        }
+        if p.press >= 1 {
+            pen.rect(cx - half, top, half * 2, height, C.gold)
+            pen.rect(cx - half, top, half * 2, 1.5, C.paper)
+            for side in [-1.0, 1.0] {
+                pen.rect(cx + side * (half + 12), top - 2, 2, 2, C.gold)
+                pen.rect(cx + side * (half + 9), top - 6, 2, 2, C.paper)
+            }
+        }
+        for side in [-1.0, 1.0] { reachingPaw(pen, p, side: side, x: cx + side * (half - 2 + 7 * p.press), y: top - 1 + 3 * p.press, squash: p.press * 2) }
+    }
+
     // MARK: - Effects (click-through)
 
     private func drawEffects(_ pen: Pen, _ p: Pose) {
@@ -528,6 +573,22 @@ public struct PetRenderer {
             pen.ellipse(72, 3, 18, 18, C.outline)
             pen.ellipse(73, 4, 16, 16, color)
             pen.glyph(p.badge == .offline ? "?" : "!", 78, 7, 2, C.eye)
+        }
+        if let step = p.spark {
+            // Eight rays of two lengths, turning; the long ones swap every other step.
+            let x = p.sparkX, y = p.sparkY
+            for ray in 0..<8 {
+                let angle = Double(ray) * .pi / 4 + Double(step) * .pi / 16
+                let length = (ray + step / 2) % 2 == 0 ? 8.0 : 5.0
+                let end = (x + cos(angle) * length, y + sin(angle) * length)
+                pen.line([(x, y), end], C.outline, 3.5)
+            }
+            for ray in 0..<8 {
+                let angle = Double(ray) * .pi / 4 + Double(step) * .pi / 16
+                let length = (ray + step / 2) % 2 == 0 ? 7.0 : 4.0
+                pen.line([(x, y), (x + cos(angle) * length, y + sin(angle) * length)], Palette.of(theme).light, 1.5)
+            }
+            pen.rect(x - 1.5, y - 1.5, 3, 3, C.gold)
         }
         if let d = p.dots {
             for j in 0..<3 {

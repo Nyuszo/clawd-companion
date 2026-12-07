@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${CLAWD_BUILD_DIR:-$ROOT/.build}"
 DIST="$ROOT/dist"
 APP="$DIST/Clawd Companion.app"
-VERSION="3.3.0"
+VERSION="3.4.0"
 
 cd "$ROOT"
 swift build -c release --scratch-path "$BUILD"
@@ -16,6 +16,11 @@ rm -rf "$DIST"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$DIST/work/icon.iconset"
 cp "$BIN/ClawdCompanion" "$APP/Contents/MacOS/"
 cp "$BIN/clawd-hook" "$APP/Contents/Resources/"
+# The debug symbols name the source folder, and with it the builder's account. Remove them and make sure.
+for f in "$APP/Contents/MacOS/ClawdCompanion" "$APP/Contents/Resources/clawd-hook"; do
+  strip -S -x "$f" 2>/dev/null
+  if LC_ALL=C grep -a -q -F -e "$HOME" -e "$ROOT" "$f"; then echo "Local path left in $f" >&2; exit 1; fi
+done
 cp "$ROOT/scripts/uninstall.sh" "$APP/Contents/Resources/"
 chmod 755 "$APP/Contents/Resources/uninstall.sh"
 

@@ -2,7 +2,7 @@ import Foundation
 
 public enum PetScene: String, CaseIterable {
     case idle, sleep, thinking, read, readCode, compare, write, search, browser, terminal, test, build, mcp, agents
-    case permission, error, done, offline
+    case permission, error, done, offline, compacting
 
     public var prop: Prop {
         switch self {
@@ -13,6 +13,7 @@ public enum PetScene: String, CaseIterable {
         case .search: return .magnifier
         case .build: return .blocks
         case .mcp: return .packets
+        case .compacting: return .stack
         default: return .none
         }
     }
@@ -24,9 +25,10 @@ public enum PetScene: String, CaseIterable {
         let resting: PetScene = idleFor > sleepAfter ? .sleep : .idle
         guard let status = status, let session = session else { return resting }
         switch status {
-        case .permission: return .permission
+        case .permission, .asking: return .permission
         case .failed: return .error
         case .replyReady: return .done
+        case .compacting: return .compacting
         case .stale: return .offline
         case .idle, .ended: return resting
         case .thinking: return session.agents.isEmpty ? .thinking : .agents
@@ -52,7 +54,7 @@ public enum PetScene: String, CaseIterable {
     }
 }
 
-public enum Prop: Equatable { case none, book, sheet, twoSheets, laptop, magnifier, blocks, packets }
+public enum Prop: Equatable { case none, book, sheet, twoSheets, laptop, magnifier, blocks, packets, stack }
 public enum EyeStyle: Equatable { case normal, happy, cross }
 public enum ScreenMode: Equatable { case code, terminal, test, browser }
 public enum Badge: Equatable { case none, permission, error, offline }
@@ -95,6 +97,14 @@ public struct Pose: Equatable {
     /// Positive squashes the body, negative stretches it (source pixels).
     public var squash = 0.0
     public var chinTap = 0
+    /// Spinning spark beside the figure: animation step and centre.
+    public var spark: Int?
+    public var sparkX = 85.0
+    public var sparkY = 26.0
+    /// 0 = loose stack of pages, 1 = pressed into a small block.
+    public var press = 0.0
+    /// Card with a white and a black button; the value is the one lit up.
+    public var buttons: Int?
     public init() {}
 }
 
@@ -251,6 +261,17 @@ public struct Director {
                 let phase = t.truncatingRemainder(dividingBy: 13)
                 if !input.cursorNear && phase > 6 && phase < 7.6 { workX = phase < 6.8 ? -3 : 3 }
                 if phase > 10 && phase < 11.2 { p.feet[3] = Int(t / 0.15) % 2 == 0 ? -2 : 0 }
+                // Plays with a spark: it drifts in, bounces three times and is gone again.
+                let play = t.truncatingRemainder(dividingBy: 34)
+                if play > 24 && play < 28 {
+                    let u = (play - 24) / 4
+                    let hop = abs(sin(u * .pi * 3))
+                    p.spark = Int(t / 0.1) % 8
+                    p.sparkY = (46 - hop * 28).rounded()
+                    if !input.cursorNear { workX = 4; workY = hop > 0.5 ? -2 : 2 }
+                    p.rightArm = hop < 0.3 ? -4 : 0
+                    if u > 0.85 { p.eyes = .happy }
+                }
             }
         case .sleep:
             p.lid = 1
@@ -335,6 +356,13 @@ public struct Director {
             // A short wave every few seconds, otherwise calm.
             if !still && age.truncatingRemainder(dividingBy: 3.2) < 1.1 { p.wave = Int(age / 0.18) % 2 }
             else if still { p.wave = 0 }
+            // Holds up the two buttons and looks from one to the other.
+            p.buttons = still ? 0 : Int(age / 0.7) % 2
+            workX = p.buttons == 0 ? -3 : 3
+            workY = 3
+            if !still && age.truncatingRemainder(dividingBy: 3.2) > 1.1 && age.truncatingRemainder(dividingBy: 3.2) < 1.4 {
+                p.bodyDY = -2; p.squash = -1
+            }
         case .error:
             p.badge = .error
             // One short reaction, then a calm pose with the symbol.
@@ -364,6 +392,15 @@ public struct Director {
         case .offline:
             p.badge = .offline
             workY = 1
+        case .compacting:
+            // Press the pages flat, hold, let go; the spark keeps turning.
+            let u = still ? 0.75 : (age / 2.0).truncatingRemainder(dividingBy: 1)
+            p.press = u < 0.55 ? (u / 0.55) * (u / 0.55) : u < 0.82 ? 1 : max(0, 1 - (u - 0.82) / 0.12)
+            p.tick = still ? 0 : Int(age / 0.1)
+            p.spark = still ? 0 : Int(age / 0.1) % 8
+            p.squash = (p.press * 3).rounded()
+            if !still && u >= 0.55 && u < 0.82 { p.eyes = .happy }
+            workY = 3
         }
 
         // Compose the gaze: work target, cursor when idle, hover glance on top.
@@ -394,7 +431,7 @@ public struct Director {
             p.bodyDY = -2
             p.squash = -2
             p.eyes = .normal
-            p.chin = false; p.cheer = false; p.wave = nil
+            p.chin = false; p.cheer = false; p.wave = nil; p.buttons = nil
             wasDragging = true
         } else if wasDragging {
             wasDragging = false
@@ -407,6 +444,7 @@ public struct Director {
 
         // Pixel alignment.
         p.presence = (p.presence * 40).rounded() / 40
+        p.press = (p.press * 20).rounded() / 20
         p.magX = p.magX.rounded()
         p.magY = p.magY.rounded()
         p.readX = (p.readX * 24).rounded() / 24

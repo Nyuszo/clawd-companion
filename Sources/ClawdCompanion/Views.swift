@@ -160,6 +160,8 @@ struct ActivityCenterView: View {
         case .failed: return "xmark.octagon.fill"
         case .working: return "gearshape.fill"
         case .thinking: return "ellipsis.circle"
+        case .asking: return "questionmark.bubble.fill"
+        case .compacting: return "arrow.down.right.and.arrow.up.left"
         case .replyReady: return "checkmark.circle.fill"
         case .stale: return "questionmark.circle"
         case .idle: return "circle"
@@ -169,10 +171,10 @@ struct ActivityCenterView: View {
 
     private func color(_ s: SessionStatus) -> Color {
         switch s {
-        case .permission: return UI.warning
+        case .permission, .asking: return UI.warning
         case .failed: return UI.danger
         case .replyReady: return UI.success
-        case .working, .thinking: return UI.accent
+        case .working, .thinking, .compacting: return UI.accent
         default: return UI.muted
         }
     }

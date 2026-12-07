@@ -37,6 +37,8 @@ public struct DiscordActivity: Equatable, Sendable {
         switch status {
         case .working(let c): return Narrator(showTargets: false).requested(c)
         case .thinking: return "Thinking"
+        case .compacting: return "Compacting context"
+        case .asking: return "Waiting for an answer"
         case .permission: return "Waiting for approval"
         case .failed: return "Fixing an error"
         case .replyReady, .idle: return "Waiting for the next task"

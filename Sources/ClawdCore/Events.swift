@@ -18,6 +18,8 @@ public struct ActivityEvent: Codable, Equatable {
         case replyFailed = "reply_failed"
         case sessionEnd = "session_end"
         case modelChanged = "model_changed"
+        case compactStarted = "compact_started"
+        case compactFinished = "compact_finished"
     }
     public enum Source: String, Codable {
         case hook = "claude_code_hook"
@@ -49,6 +51,8 @@ public struct ActivityEvent: Codable, Equatable {
     public var redacted: Bool?
     public var model: String?
     public var effort: String?
+    /// The reply ended in a question. The reply itself is never forwarded.
+    public var asks: Bool?
 
     public init(eventID: String = UUID().uuidString, sessionID: String, timestamp: Double = Date().timeIntervalSince1970,
                 source: Source = .hook, kind: Kind, confidence: Confidence = .confirmed) {
