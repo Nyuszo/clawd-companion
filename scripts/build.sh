@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${CLAWD_BUILD_DIR:-$ROOT/.build}"
 DIST="$ROOT/dist"
 APP="$DIST/Clawd Companion.app"
-VERSION="3.4.0"
+VERSION="3.4.1"
 
 cd "$ROOT"
 swift build -c release --scratch-path "$BUILD"

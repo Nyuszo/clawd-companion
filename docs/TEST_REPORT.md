@@ -1,4 +1,4 @@
-# Test report, version 3.4.0 (7 December 2026)
+# Test report, version 3.4.1 (7 December 2026)
 
 Test system: one Apple Silicon Mac, macOS 27.2, Command Line Tools only.
 
@@ -11,7 +11,7 @@ Test system: one Apple Silicon Mac, macOS 27.2, Command Line Tools only.
 | `go vet` for macOS, Windows and Linux | clean |
 | Real Claude Code session with hooks from a temporary `--settings` file (version 3.1.0) | events arrived; no file contents or full paths |
 | Adding hooks to the real `settings.json` | other keys and existing hooks unchanged |
-| Search for local paths, account name and email in the 3.4.0 files (byte search) | no matches |
+| Search for local paths, account name and email in the 3.4.1 files (byte search) | no matches |
 | Scenes and windows | reviewed as offline renders |
 
 ## Idle load

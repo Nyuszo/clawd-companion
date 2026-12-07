@@ -35,7 +35,7 @@ Get the files from the [latest release](https://github.com/Nyuszo/clawd-companio
 
 | System | File | Status |
 |---|---|---|
-| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.4.0.dmg` | built and tested on one Mac |
+| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.4.1.dmg` | built and tested on one Mac |
 | Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features (3.3.0) |
 | Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features (3.3.0) |
 
