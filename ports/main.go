@@ -9,12 +9,13 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
 )
 
-const version = "3.3.0"
+const version = "3.5.0"
 
 // App is what a platform window needs: events in, pictures out.
 type App struct {
@@ -22,6 +23,8 @@ type App struct {
 	Store   *Store
 	events  chan Event
 	buf     []byte
+	Show    bool   // a second start asks for the settings window
+	Restart string // program to start after this one has closed
 }
 
 // Picture drains pending events and returns premultiplied BGRA pixels.
@@ -30,7 +33,11 @@ func (a *App) Picture(scale int, near bool, gazeX, gazeY int) []byte {
 	for {
 		select {
 		case e := <-a.events:
-			a.Store.Apply(e, now)
+			if e.Kind == "show" {
+				a.Show = true
+			} else {
+				a.Store.Apply(e, now)
+			}
 			continue
 		default:
 		}
@@ -136,17 +143,23 @@ func observe() {
 	if !ok {
 		return
 	}
+	send(e)
+}
+
+// send hands one record to the running pet.
+func send(e Event) bool {
 	line, err := json.Marshal(e)
 	if err != nil || len(line) >= maxWire {
-		return
+		return false
 	}
 	c, err := net.DialTimeout("unix", socketPath(), 200*time.Millisecond)
 	if err != nil {
-		return
+		return false
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(200 * time.Millisecond))
-	c.Write(append(line, '\n'))
+	_, err = c.Write(append(line, '\n'))
+	return err == nil
 }
 
 func hookSettings(exe string) ([]byte, error) {
@@ -219,12 +232,20 @@ func main() {
 	app := &App{Painter: painter, Store: NewStore(time.Now()), events: make(chan Event, 256)}
 	l, err := listen(app.events)
 	if err != nil {
+		// Starting it again, for example from the Start menu, opens the settings of the running pet.
+		if runtime.GOOS == "windows" && send(Event{Session: "ui", Kind: "show"}) {
+			return
+		}
 		fail(err)
 	}
-	defer os.Remove(socketPath())
-	defer l.Close()
-	if err := runWindow(app, *scale); err != nil {
+	err = runWindow(app, *scale)
+	l.Close()
+	os.Remove(socketPath())
+	if err != nil {
 		fail(err)
+	}
+	if app.Restart != "" {
+		exec.Command(app.Restart).Start()
 	}
 }
 

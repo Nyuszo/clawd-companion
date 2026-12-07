@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net"
 	"os"
@@ -246,7 +247,13 @@ func runX11(x *xconn, app *App, scale int) error {
 	shapeOp := reply[9]
 
 	window, gc := x.idBase+1, x.idBase+2
-	px, py := x.screenW-w-24, x.screenH-h-64
+	px, py := x.screenW-w-24, x.screenH-h-30
+	home := image.Pt(px, py) // where the pet was put
+	screen := image.Rect(0, 0, x.screenW, x.screenH)
+	move := func(to image.Point) {
+		px, py = to.X, to.Y
+		x.request(12, 0, words(window, 0x1|0x2, uint32(int32(px)), uint32(int32(py))))
+	}
 	create := words(window, x.root)
 	create = append(create, make([]byte, 12)...)
 	le.PutUint16(create[8:], uint16(int16(px)))
@@ -290,13 +297,12 @@ func runX11(x *xconn, app *App, scale int) error {
 			case 1: // pointer position
 				cx, cy = int(int16(le.Uint16(m[16:]))), int(int16(le.Uint16(m[18:])))
 				if dragging {
-					px, py = cx-grabX, cy-grabY
-					x.request(12, 0, words(window, 0x1|0x2, uint32(int32(px)), uint32(int32(py))))
+					move(image.Pt(cx-grabX, cy-grabY))
 				}
 			case 4: // button press
 				switch m[1] {
 				case 1:
-					dragging = true
+					dragging, app.Painter.Dragging = true, true
 					grabX, grabY = int(int16(le.Uint16(m[24:]))), int(int16(le.Uint16(m[26:])))
 				case 2:
 					return nil // middle click quits
@@ -305,13 +311,22 @@ func runX11(x *xconn, app *App, scale int) error {
 				}
 			case 5:
 				if m[1] == 1 {
-					dragging = false
+					dragging, app.Painter.Dragging = false, false
+					app.Painter.shown = "" // measure the resting figure
+					home = place(image.Pt(px, py), scale, app.Painter.Box(), screen)
+					move(home)
 				}
 			case 12: // expose
 				last = nil
 			}
 		case <-tick.C:
 			x.request(38, 0, words(x.root))
+			if !dragging {
+				if want := place(home, scale, app.Painter.Box(), screen); want != image.Pt(px, py) {
+					move(want)
+				}
+				app.Painter.BubbleBelow = noRoomAbove(py, scale, screen)
+			}
 			near, gx, gy := gaze(cx-px-w/2, cy-py-(petY+70)*scale, scale)
 			pix := app.Picture(scale, near, gx, gy)
 			if ticks++; ticks%(2*fps) == 0 {

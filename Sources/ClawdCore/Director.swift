@@ -426,8 +426,12 @@ public struct Director {
 
         // Drag tucks the legs; release plays a tiny landing. Both overlay the work state.
         if input.dragging {
-            p.feet = [-2, -3, -3, -2]
-            p.leftArm = -4; p.rightArm = -4
+            // Dangles while carried: legs pedal and the arms flap in turn.
+            let kick = still ? 0 : Int(t / 0.12) % 4
+            p.feet = [[-2.0, -3, -3, -2], [0, -4, -2, -4], [-3, -2, -4, -1], [-4, -1, -1, -3]][kick]
+            p.leftArm = kick < 2 ? -5 : -2
+            p.rightArm = kick < 2 ? -2 : -5
+            p.dots = nil; p.sleepZ = nil; p.spark = nil
             p.bodyDY = -2
             p.squash = -2
             p.eyes = .normal

@@ -14,6 +14,8 @@ final class OverlayPanel: NSPanel {
         isMovable = false
         animationBehavior = .none
     }
+    /// The pet may be put anywhere on the screen, also over the menu bar and the Dock.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
@@ -91,6 +93,8 @@ final class PetController: NSObject {
     private var leftSince: Double?
     private var barShown = false
     private var propShown = false
+    /// Dots or a badge are drawn above the head; the bubble must not cover them.
+    private var effectAbove = false
     /// Bubble width the current position was computed for.
     private var laidOutWidth: CGFloat = 0
     private var clickUntil = 0.0
@@ -162,7 +166,7 @@ final class PetController: NSObject {
         let size = petSize
         petPanel.setContentSize(size)
         petView.frame = NSRect(origin: .zero, size: size)
-        let level: NSWindow.Level = prefs.alwaysOnTop ? .floating : .normal
+        let level: NSWindow.Level = prefs.alwaysOnTop ? .statusBar : .normal
         let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         for p in [petPanel, bubblePanel, barPanel] {
             p.level = level
@@ -181,12 +185,15 @@ final class PetController: NSObject {
         return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main ?? NSScreen.screens[0]
     }
 
-    private func clamp(_ p: NSPoint) -> NSPoint {
-        let area = screen(for: p).visibleFrame
-        // The transparent margin of the canvas may leave the screen, the figure may not.
-        let mx = 14 * scale, my = 6 * scale
-        return NSPoint(x: min(max(p.x, area.minX - mx), area.maxX - petSize.width + mx),
-                       y: min(max(p.y, area.minY - my), area.maxY - petSize.height + my))
+    private func clamp(_ p: NSPoint, effectAbove: Bool = false, propShown: Bool = false) -> NSPoint {
+        Placement.clamp(p, window: petSize, scale: scale, area: screen(for: p).frame, effectAbove: effectAbove, propShown: propShown)
+    }
+
+    /// At an edge the pet makes room for what it holds or shows, and returns afterwards.
+    private func settle() {
+        guard !dragging else { return }
+        let p = clamp(home, effectAbove: effectAbove, propShown: propShown)
+        if p != petPanel.frame.origin { petPanel.setFrameOrigin(p) }
     }
 
     private func defaultPosition() -> NSPoint {
@@ -215,11 +222,16 @@ final class PetController: NSObject {
     private func finishDrag() {
         dragging = false
         var p = petPanel.frame.origin
-        let area = screen(for: p).visibleFrame
-        let snap: CGFloat = 24, mx = 14 * scale, my = 6 * scale
-        if abs(p.x + mx - area.minX) < snap { p.x = area.minX - mx }
-        if abs(p.x + petSize.width - mx - area.maxX) < snap { p.x = area.maxX - petSize.width + mx }
-        if abs(p.y + my - area.minY) < snap { p.y = area.minY - my }
+        let full = screen(for: p).frame, free = screen(for: p).visibleFrame
+        let snap: CGFloat = 24, mx = 14 * scale
+        let rows = Placement.rows(effectAbove: false, propShown: false)
+        let below = petSize.height - CGFloat(rows.bottom) * scale, above = CGFloat(rows.top) * scale
+        if abs(p.x + mx - free.minX) < snap { p.x = free.minX - mx }
+        if abs(p.x + petSize.width - mx - free.maxX) < snap { p.x = free.maxX - petSize.width + mx }
+        // Stand on the Dock or on the bottom edge of the screen, or hang at the top.
+        if abs(p.y + below - free.minY) < snap { p.y = free.minY - below }
+        else if abs(p.y + below - full.minY) < snap { p.y = full.minY - below }
+        if abs(p.y + petSize.height - above - full.maxY) < snap { p.y = full.maxY - petSize.height + above }
         home = clamp(p)
         petPanel.setFrameOrigin(home)
         UserDefaults.standard.set([Double(home.x), Double(home.y)], forKey: "position")
@@ -319,8 +331,12 @@ final class PetController: NSObject {
         if !petPanel.isVisible { petPanel.orderFrontRegardless() }
 
         // Re-place the bubble when a prop comes up or goes away, so it stays close.
-        if (director.prop != .none) != propShown {
+        let above = pose.dots != nil || pose.badge != .none
+        let moved = above != effectAbove
+        effectAbove = above
+        if moved || (director.prop != .none) != propShown {
             propShown = director.prop != .none
+            settle()
             layoutPanels()
         }
         updateBubble(focus)
@@ -366,7 +382,7 @@ final class PetController: NSObject {
 
     private func layoutPanels() {
         let pet = petPanel.frame
-        let area = screen(for: pet.origin).visibleFrame
+        let area = screen(for: pet.origin).frame
         let barSize = barHost.fittingSize
         barPanel.setContentSize(barSize)
         bubbleHost.layoutSubtreeIfNeeded()
@@ -376,7 +392,7 @@ final class PetController: NSObject {
 
         // Measured from what is drawn, not from the transparent window: head at row 12,
         // feet at row 57, or row 72 while something is held in front.
-        let figureTop = pet.maxY - 12 * scale
+        let figureTop = pet.maxY - (effectAbove ? 2 : 12) * scale
         let figureBottom = pet.maxY - (propShown ? 72 : 57) * scale
         let barBelow = figureBottom - barSize.height - 2 >= area.minY
         let barY = barBelow ? figureBottom - barSize.height - 2 : figureTop + 2
