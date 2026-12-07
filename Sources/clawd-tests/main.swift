@@ -435,5 +435,16 @@ do {
     check(status(4) == .thinking, "Q08 cleared by the answer")
 }
 
+do {
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800), size = CGSize(width: 194, height: 160)
+    func at(_ y: CGFloat, effect: Bool = false, prop: Bool = false) -> CGFloat {
+        Placement.clamp(CGPoint(x: 300, y: y), window: size, scale: 2, area: screen, effectAbove: effect, propShown: prop).y
+    }
+    check(at(-999) + 160 - 57 * 2 == 0, "W01 feet reach the bottom edge")
+    check(at(9999) + 160 - 12 * 2 == 800, "W02 head reaches the top edge")
+    check(at(-999, prop: true) + 160 - 72 * 2 == 0, "W03 held things stay visible")
+    check(at(9999, effect: true) + 160 - 2 * 2 == 800, "W04 dots stay visible")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

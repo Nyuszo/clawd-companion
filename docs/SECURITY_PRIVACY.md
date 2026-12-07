@@ -27,7 +27,7 @@ When a reply ends, the hook looks at its last line to see whether it ends in a q
 Changed only when you ask. A backup (mode 0600) is made first under `~/Library/Application Support/ClawdCompanion/backups`; it contains your whole `settings.json`. The file is replaced atomically and nothing is written if it changed meanwhile or is not valid JSON. Disconnecting removes only this app's handlers.
 
 ## Windows and Linux
-A separate implementation in `ports/` (Go standard library only). It passes on even less: no project folder and no task titles. It does not edit your Claude settings; it writes its own hook file that you load with `claude --settings`. On Windows the socket is protected by your user profile's permissions and the sender is not checked. Not tested on the target systems.
+A separate implementation in `ports/` (Go standard library only). It passes on even less: no project folder and no task titles. On Windows, **Connect** adds its own hooks to your `settings.json` after asking, with a backup first and in one atomic replace; **Disconnect** removes only those. Install and autostart write to your user profile only. On Linux it does not edit your Claude settings; it writes its own hook file that you load with `claude --settings`. On Windows the socket is protected by your user profile's permissions and the sender is not checked. Not tested on the target systems.
 
 ## Remaining risks
 - Any program running as your user can send events to the socket and fake the display. It cannot execute anything through it.

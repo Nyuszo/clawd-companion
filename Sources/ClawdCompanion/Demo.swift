@@ -141,6 +141,18 @@ enum Snapshot {
             for _ in 0..<(spriteIntro + spriteLoop) { poses.append(d.update(input, at: t)); t += 1 / spriteFPS }
             strip(scene.rawValue, poses)
         }
+        // Carried by the mouse (looped) and the short landing afterwards.
+        var d = Director(seed: 3)
+        var input = DirectorInput()
+        var t = 0.0
+        input.dragging = true
+        var carried: [Pose] = []
+        for _ in 0..<24 { carried.append(d.update(input, at: t)); t += 1 / spriteFPS }
+        strip("drag", carried)
+        input.dragging = false
+        var landing: [Pose] = []
+        for _ in 0..<4 { landing.append(d.update(input, at: t)); t += 1 / spriteFPS }
+        strip("land", landing)
         // Eye tracking: 3 × 3 gaze directions, row major.
         var gaze: [Pose] = []
         for y in [-2.0, 0, 2] {

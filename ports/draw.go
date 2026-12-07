@@ -15,8 +15,8 @@ var assets embed.FS
 
 const (
 	frameW, frameH   = 194, 160
-	canvasW, canvasH = 300, 214
-	petX, petY       = (canvasW - frameW) / 2, canvasH - frameH
+	canvasW, canvasH = 300, 264                   // room below for the bubble at the top edge
+	petX, petY       = (canvasW - frameW) / 2, 54 // room above for the bubble
 	introFrames      = 12
 	loopFrames       = 48
 	fps              = 12
@@ -28,6 +28,16 @@ type Painter struct {
 	Dark   bool
 	scene  string
 	start  time.Time
+
+	Quiet    bool // no speech bubble
+	Dragging bool
+	wasHeld  bool
+	heldAt   time.Time
+	landedAt time.Time
+
+	BubbleBelow bool // set when there is no room above the pet
+	shown       string
+	boxes       map[string]image.Rectangle
 }
 
 func NewPainter() (*Painter, error) {
@@ -72,14 +82,39 @@ func (p *Painter) Frame(v View, now time.Time, near bool, gazeX, gazeY int) *ima
 	if strip == nil {
 		strip, index = p.strips["idle"], 0
 	}
+	p.shown = v.Scene
+	// Being carried overrides every activity; letting go plays a short landing.
+	if p.Dragging {
+		if !p.wasHeld {
+			p.wasHeld, p.heldAt = true, now
+		}
+		strip = p.strips["drag"]
+		index = int(now.Sub(p.heldAt).Seconds()*fps) % (strip.Bounds().Dy() / frameH)
+	} else {
+		if p.wasHeld {
+			p.wasHeld, p.landedAt = false, now
+		}
+		if k := int(now.Sub(p.landedAt).Seconds() * fps); k >= 0 && k < 3 {
+			strip, index = p.strips["land"], k
+		}
+	}
 	draw.Draw(img, image.Rect(petX, petY, petX+frameW, petY+frameH), strip, image.Pt(0, index*frameH), draw.Over)
-	if v.Title != "" {
-		p.bubble(img, v.Title, v.Detail)
+	if v.Title != "" && !p.Quiet && !p.Dragging {
+		// Thinking dots and badges sit above the head, so the bubble moves up for them.
+		edge := petY + 22
+		switch v.Scene {
+		case "thinking", "permission", "error":
+			edge = petY + 4
+		}
+		if p.BubbleBelow {
+			edge = p.Box().Max.Y + 2
+		}
+		p.bubble(img, edge, p.BubbleBelow, v.Title, v.Detail)
 	}
 	return img
 }
 
-func (p *Painter) bubble(img *image.RGBA, title, detail string) {
+func (p *Painter) bubble(img *image.RGBA, edge int, below bool, title, detail string) {
 	fill, text, muted := color.RGBA{0x26, 0x21, 0x20, 255}, color.RGBA{0xF4, 0xEC, 0xE2, 255}, color.RGBA{0xB3, 0xA3, 0x98, 255}
 	if !p.Dark {
 		fill, text, muted = color.RGBA{255, 255, 255, 255}, color.RGBA{0x2A, 0x21, 0x1D, 255}, color.RGBA{0x7D, 0x6C, 0x61, 255}
@@ -91,7 +126,10 @@ func (p *Painter) bubble(img *image.RGBA, title, detail string) {
 	if detail != "" {
 		h = 48
 	}
-	x, y := (canvasW-w)/2, petY+22-h
+	x, y := (canvasW-w)/2, edge-h
+	if below {
+		y = edge
+	}
 	box := func(inset int, c color.RGBA) {
 		r := image.Rect(x+inset, y+inset, x+w-inset, y+h-inset)
 		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
