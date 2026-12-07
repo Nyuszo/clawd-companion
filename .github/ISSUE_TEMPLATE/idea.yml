@@ -1,0 +1,14 @@
+name: Suggestion
+description: An idea, a wish or a recommendation
+title: "Idea: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Ideas are welcome, in English or German. Issues are **public**."
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your suggestion
+    validations:
+      required: true

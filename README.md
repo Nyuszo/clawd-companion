@@ -76,6 +76,9 @@ The downloads are **not signed with a developer certificate** and not notarized 
 
 To run it anyway: on macOS use System Settings → Privacy & Security → "Open Anyway", on Windows "More info" → "Run anyway". Do not switch off your antivirus or Gatekeeper. If a scanner names a specific threat, do not run the file and open an issue.
 
+## Bugs, ideas and questions
+Found a bug or have a suggestion? [**Write to me on GitHub**](https://github.com/Nyuszo/clawd-companion/issues/new/choose) and pick *Bug report*, *Suggestion* or *Question or message*. English or German. You need a free GitHub account, and everything you write there is public, so leave out private data.
+
 ## Limits
 - Only local Claude Code sessions (terminal, desktop Code tab, IDE). Normal chat and cloud sessions are not connected.
 - The animations are symbols. The pet does not know which line Claude is reading.
