@@ -1,0 +1,12 @@
+name: Question or message
+description: Anything else you want to tell the author
+body:
+  - type: markdown
+    attributes:
+      value: "Write in English or German. Issues are **public**, so do not include private information."
+  - type: textarea
+    id: message
+    attributes:
+      label: Your message
+    validations:
+      required: true

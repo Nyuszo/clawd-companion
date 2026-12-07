@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work or looks wrong
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting. Issues are **public**: please do not paste prompts, API keys, file contents or paths with your user name."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did the pet do instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "3.4.0"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: A screenshot helps. Check that it shows nothing private.
