@@ -6,7 +6,29 @@ A small desktop pet that shows what Claude Code is doing.
 >
 > **Unofficial fan project.** Not made, reviewed or supported by Anthropic. "Claude" is a trademark of Anthropic.
 
-![The pet typing](docs/typing.gif)
+<p align="center"><img src="docs/animations/demo.gif" width="388" alt="The pet going through its activities"></p>
+
+## Animations
+<table>
+<tr>
+<td align="center"><img src="docs/animations/reading.gif" width="194" alt="Reading"><br>Reading</td>
+<td align="center"><img src="docs/animations/writing.gif" width="194" alt="Writing"><br>Writing</td>
+<td align="center"><img src="docs/animations/searching.gif" width="194" alt="Searching"><br>Searching</td>
+<td align="center"><img src="docs/animations/terminal.gif" width="194" alt="Running a command"><br>Running a command</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/animations/building.gif" width="194" alt="Building"><br>Building</td>
+<td align="center"><img src="docs/animations/thinking.gif" width="194" alt="Thinking"><br>Thinking</td>
+<td align="center"><img src="docs/animations/agents.gif" width="194" alt="Agents at work"><br>Agents at work</td>
+<td align="center"><img src="docs/animations/waiting.gif" width="194" alt="Waiting for you"><br>Waiting for you</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/animations/compacting.gif" width="194" alt="Compacting context"><br>Compacting context</td>
+<td align="center"><img src="docs/animations/done.gif" width="194" alt="Done"><br>Done</td>
+<td align="center"><img src="docs/animations/playing.gif" width="194" alt="Playing while idle"><br>Playing while idle</td>
+<td align="center"><img src="docs/animations/sleeping.gif" width="194" alt="Sleeping"><br>Sleeping</td>
+</tr>
+</table>
 
 ## Download
 Get the files from the [latest release](https://github.com/Nyuszo/clawd-companion/releases/latest).
