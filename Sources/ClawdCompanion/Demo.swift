@@ -217,6 +217,50 @@ enum Snapshot {
         CGImageDestinationFinalize(gif)
     }
 
+    /// The animated pictures of the README, recorded from the real choreography.
+    static func animations(into dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        record(dir + "/demo.gif", [(.idle, 1), (.thinking, 2.2), (.read, 3), (.search, 2.4), (.write, 3), (.terminal, 2.2),
+                                   (.compacting, 4), (.permission, 3.2), (.done, 2.4), (.idle, 0.8)])
+        for (name, scene) in [("reading", PetScene.read), ("writing", .write), ("searching", .search), ("terminal", .terminal),
+                              ("building", .build), ("thinking", .thinking), ("agents", .agents), ("waiting", .permission),
+                              ("compacting", .compacting), ("done", .done)] {
+            record(dir + "/" + name + ".gif", [(.idle, 0.5), (scene, scene == .done ? 2.6 : 4)], agents: scene == .agents ? 3 : 0)
+        }
+        // The two idle moments only happen at certain times, so the clock starts just before them.
+        record(dir + "/playing.gif", [(.idle, 4.6)], from: 23.6)
+        record(dir + "/sleeping.gif", [(.sleep, 4)])
+    }
+
+    private static func record(_ path: String, _ steps: [(PetScene, Double)], from start: Double = 0, agents: Int = 0) {
+        var d = Director(seed: 5)
+        var input = DirectorInput()
+        var frames: [CGImage] = []
+        let step = 1.0 / 20
+        var t = start
+        for (scene, duration) in steps {
+            input.scene = scene
+            input.agents = scene == .agents ? agents : 0
+            let end = t + duration
+            while t < end - step / 2 {
+                if let f = PetRenderer().render(d.update(input, at: t)) {
+                    let ctx = context(388, 320)
+                    ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.14, blue: 0.13, alpha: 1))
+                    ctx.fill(CGRect(x: 0, y: 0, width: 388, height: 320))
+                    ctx.draw(f.image, in: CGRect(x: 0, y: 0, width: 388, height: 320))
+                    frames.append(ctx.makeImage()!)
+                }
+                t += step
+            }
+        }
+        guard let gif = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.gif.identifier as CFString, frames.count, nil) else { return }
+        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for f in frames {
+            CGImageDestinationAddImage(gif, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: step]] as CFDictionary)
+        }
+        CGImageDestinationFinalize(gif)
+    }
+
     private static func icon(_ dir: String) {
         guard let f = PetRenderer().render(Pose()) else { return }
         let ctx = context(1024, 1024)

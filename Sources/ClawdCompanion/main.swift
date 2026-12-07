@@ -146,6 +146,11 @@ MainActor.assumeIsolated {
         Snapshot.sprites(into: arguments[i + 1])
         exit(0)
     }
+    if let i = arguments.firstIndex(of: "--animations"), arguments.count > i + 1 {
+        _ = NSApplication.shared
+        Snapshot.animations(into: arguments[i + 1])
+        exit(0)
+    }
     if let i = arguments.firstIndex(of: "--snapshot"), arguments.count > i + 1 {
         _ = NSApplication.shared
         Snapshot.run(into: arguments[i + 1])
