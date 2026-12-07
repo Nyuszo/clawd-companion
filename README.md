@@ -13,7 +13,7 @@ Get the files from the [latest release](https://github.com/Nyuszo/clawd-companio
 
 | System | File | Status |
 |---|---|---|
-| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.2.0.dmg` | built and tested on one Mac |
+| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.3.0.dmg` | built and tested on one Mac |
 | Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features |
 | Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features |
 
@@ -25,6 +25,15 @@ For Windows and Linux see [ports/README.md](ports/README.md).
 3. Use Claude Code as usual.
 
 Hover over the pet for Activity, Open Claude and Settings. Drag it anywhere. Double-click opens Claude.
+
+## Show it on Discord (macOS only, off by default)
+Your Discord profile can show what Claude Code is doing, with the model and effort, for example *Writing · Sonnet 5.5-medium*.
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications), click **New Application** and name it (the name is shown as "Playing …"). Do not name it as if it were an official Anthropic app.
+2. Copy its **Application ID**.
+3. In the pet's Settings turn on **Show activity on Discord** and paste the ID. Keep the Discord desktop app running.
+
+Everyone who can see your Discord activity can see this. File and project names are never sent. The model appears for sessions started after connecting; Claude Code does not report it for sessions that were already open.
 
 ## Uninstall
 ```bash

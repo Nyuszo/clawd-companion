@@ -81,6 +81,7 @@ public struct Narrator {
         case .replyReady: what = "Done"
         case .replyFailed: what = "API error"
         case .sessionEnd: what = "Session ended"
+        case .modelChanged: what = "Model changed"
         }
         var extra: [String] = []
         if let tg = target(c) { extra.append(tg) } else if let tool = e.tool { extra.append(Classifier.displayTool(tool)) }

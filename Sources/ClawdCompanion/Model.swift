@@ -18,6 +18,8 @@ final class Preferences: ObservableObject {
     @Published var showBubble: Bool { didSet { save("showBubble", showBubble) } }
     @Published var showTargets: Bool { didSet { save("showTargets", showTargets) } }
     @Published var alwaysOnTop: Bool { didSet { save("alwaysOnTop", alwaysOnTop) } }
+    @Published var discord: Bool { didSet { save("discord", discord) } }
+    @Published var discordAppID: String { didSet { save("discordAppID", discordAppID) } }
 
     init(store: UserDefaults = .standard) {
         self.store = store
@@ -28,6 +30,8 @@ final class Preferences: ObservableObject {
         showBubble = store.object(forKey: "showBubble") as? Bool ?? true
         showTargets = store.object(forKey: "showTargets") as? Bool ?? true
         alwaysOnTop = store.object(forKey: "alwaysOnTop") as? Bool ?? true
+        discord = store.object(forKey: "discord") as? Bool ?? false
+        discordAppID = store.string(forKey: "discordAppID") ?? ""
         loading = false
     }
 

@@ -106,7 +106,7 @@ public enum HookNormalizer {
             "PreToolUse": .toolRequested, "PermissionRequest": .permissionRequired, "PermissionDenied": .permissionDenied,
             "PostToolUse": .toolReturned, "PostToolUseFailure": .toolFailed, "SubagentStart": .agentStarted,
             "SubagentStop": .agentStopped, "TaskCreated": .taskCreated, "TaskCompleted": .taskCompleted,
-            "Stop": .replyReady, "StopFailure": .replyFailed,
+            "Stop": .replyReady, "StopFailure": .replyFailed, "PostModelSwitch": .modelChanged,
         ]
         guard let kind = kinds[name] else { return nil }
         var e = ActivityEvent(sessionID: session, timestamp: now, kind: kind)
@@ -120,6 +120,9 @@ public enum HookNormalizer {
             e.projectAlias = Redactor.safeBasename(cwd).name
         }
         e.agentID = str("agent_id")
+        // Model: only sent at session start and on a model switch. Effort: sent with tool events and Stop.
+        e.model = str(kind == .modelChanged ? "to_model" : "model", 64)
+        if let level = (obj["effort"] as? [String: Any])?["level"] as? String, ActivityEvent.efforts.contains(level) { e.effort = level }
         e.toolUseID = str("tool_use_id")
         e.taskID = str("task_id")
         if kind == .taskCreated || kind == .taskCompleted, let subject = str("task_subject", 80) {

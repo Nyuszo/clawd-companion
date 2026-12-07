@@ -1,7 +1,7 @@
 # Security and privacy
 
 ## What the hook passes on
-Event type, session/call/agent/task id, tool name, file name without path, web domain, project folder name, task title, duration, error category.
+Event type, session/call/agent/task id, tool name, file name without path, web domain, project folder name, task title, duration, error category, model id, effort level.
 
 ## What never leaves the hook process
 Prompts, replies, file contents, commands, search patterns and queries, error texts, transcript paths, full paths, URL paths and parameters.
@@ -9,7 +9,8 @@ Prompts, replies, file contents, commands, search patterns and queries, error te
 Commands are read briefly to guess "test" or "build" and then dropped. Suspicious file names (`.env`, key, token, secret, credential …) and files in `.ssh`, `.aws`, `.gnupg` or `secrets` are shown as "protected file". This is a pattern list, not a guarantee: a harmlessly named secret file would be shown.
 
 ## Protection
-- Unix socket only; no network listener and no outgoing connections in the code.
+- Local sockets only; no network listener and no outgoing network connections in the code.
+- Discord status is off by default. When you turn it on, the app hands the Discord app on your computer: the kind of work (for example "Writing"), model, effort and start time. Discord then shows it to others and loads the pet icon from this repository. No file names, project names or prompts.
 - 4 KB per message, at most 200 messages per second, control and bidi characters removed.
 - Received text is only displayed, never executed.
 - No macOS privacy permissions, no sudo, no change to Claude.app, MCP entries or permission modes.

@@ -262,7 +262,7 @@ enum Snapshot {
         host(BubbleView(state: bubble), dir + "/ui-bubble.png", dark: true)
         host(QuickBar(activity: {}, settings: {}), dir + "/ui-quickbar.png", dark: true)
         host(ActivityCenterView(model: model, prefs: prefs, expanded: ["second-session"]), dir + "/ui-activity.png", dark: true, size: NSSize(width: 480, height: 360))
-        host(SettingsView(prefs: prefs, resetPosition: {}), dir + "/ui-settings.png", dark: true, size: NSSize(width: 420, height: 600))
+        host(SettingsView(prefs: prefs, discord: DiscordStatus(model: model), resetPosition: {}), dir + "/ui-settings.png", dark: true, size: NSSize(width: 420, height: 600))
         UserDefaults.standard.removePersistentDomain(forName: "clawd-snapshot-\(getpid())")
     }
 }

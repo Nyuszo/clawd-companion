@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const version = "3.2.0"
+const version = "3.3.0"
 
 // App is what a platform window needs: events in, pictures out.
 type App struct {

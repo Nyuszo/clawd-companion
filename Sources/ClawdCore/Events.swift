@@ -17,6 +17,7 @@ public struct ActivityEvent: Codable, Equatable {
         case replyReady = "reply_ready"
         case replyFailed = "reply_failed"
         case sessionEnd = "session_end"
+        case modelChanged = "model_changed"
     }
     public enum Source: String, Codable {
         case hook = "claude_code_hook"
@@ -46,6 +47,8 @@ public struct ActivityEvent: Codable, Equatable {
     public var errorCategory: String?
     /// True when the target was withheld because it looked sensitive.
     public var redacted: Bool?
+    public var model: String?
+    public var effort: String?
 
     public init(eventID: String = UUID().uuidString, sessionID: String, timestamp: Double = Date().timeIntervalSince1970,
                 source: Source = .hook, kind: Kind, confidence: Confidence = .confirmed) {
@@ -58,6 +61,7 @@ public struct ActivityEvent: Codable, Equatable {
     }
 
     public static let maxWireBytes = 4096
+    public static let efforts = ["low", "medium", "high", "xhigh", "max"]
 
     public func encoded() -> Data? { try? JSONEncoder().encode(self) }
 
@@ -72,6 +76,8 @@ public struct ActivityEvent: Codable, Equatable {
         e.targetSafe = e.targetSafe.map { Redactor.clean($0, max: 160) }
         e.taskTitle = e.taskTitle.map { Redactor.clean($0, max: 80) }
         e.errorCategory = e.errorCategory.map { Redactor.clean($0, max: 80) }
+        e.model = e.model.map { Redactor.clean($0, max: 64) }
+        e.effort = e.effort.flatMap { efforts.contains($0) ? $0 : nil }
         return e
     }
 }
