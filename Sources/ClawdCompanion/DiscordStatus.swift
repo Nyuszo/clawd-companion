@@ -12,7 +12,7 @@ final class DiscordStatus: NSObject, ObservableObject {
     private var sent: DiscordActivity?
     private var sentAt = 0.0
     private var startedAt: Int?
-    private var activeAt = 0.0
+    private var label: String?
     private var busy = false
 
     init(model: AppModel) {
@@ -33,29 +33,40 @@ final class DiscordStatus: NSObject, ObservableObject {
             return
         }
         if timer == nil {
-            message = "Connects with the next Claude activity"
+            message = "Connects while Claude is open"
             let t = Timer(timeInterval: 3, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
             RunLoop.main.add(t, forMode: .common)
             timer = t
         }
     }
 
+    /// The desktop app, or Claude Code running in a terminal.
+    private static func claudeIsOpen() -> Bool {
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").isEmpty { return true }
+        var pids = [pid_t](repeating: 0, count: 4096)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        var path = [CChar](repeating: 0, count: 4096)
+        return pids.prefix(max(0, Int(count))).contains { pid in
+            proc_pidpath(pid, &path, UInt32(path.count)) > 0 && ClaudeProgram.isCommandLine(String(cString: path))
+        }
+    }
+
     private func current() -> DiscordActivity? {
-        guard let (session, status) = model.store.focus(now: model.now),
-              let text = DiscordActivity.text(for: status) else { return nil }
-        if status != .idle { activeAt = model.now }
-        // A quiet session disappears from Discord after five minutes.
-        else if model.now - activeAt > 300 { return nil }
+        let focus = model.store.focus(now: model.now)
+        guard let details = DiscordActivity.details(status: focus?.1, claudeOpen: Self.claudeIsOpen(),
+                                                    quietFor: focus.map { model.now - $0.0.lastSeen } ?? .infinity) else { return nil }
+        if let session = focus?.0, let known = ModelName.label(model: session.model, effort: session.effort) { label = known }
         let start = startedAt ?? Int(Date().timeIntervalSince1970)
         startedAt = start
-        return DiscordActivity(details: text, state: ModelName.label(model: session.model, effort: session.effort) ?? "Claude Code", start: start)
+        return DiscordActivity(details: details, state: label ?? "Claude Code", start: start)
     }
 
     @objc private func tick() {
         let wanted = current()
         if wanted == nil { startedAt = nil }
         // Discord limits how often the presence may change.
-        guard !busy, wanted != sent, model.now - sentAt >= 5 else { return }
+        // An unchanged status is sent again now and then, so it returns after a Discord restart.
+        guard !busy, model.now - sentAt >= (wanted != sent ? 5 : 30), wanted != sent || wanted != nil else { return }
         busy = true
         sentAt = model.now
         let appID = model.prefs.discordAppID

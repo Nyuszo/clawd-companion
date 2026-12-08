@@ -17,7 +17,7 @@ When a reply ends, the hook looks at its last line to see whether it ends in a q
 
 ## Protection
 - Local sockets only; no network listener and no outgoing network connections in the code.
-- Discord status is off by default. When you turn it on, the app hands the Discord app on your computer: the kind of work (for example "Writing"), model, effort and start time. Discord then shows it to others and loads the pet icon from this repository. No file names, project names or prompts.
+- Discord status is off by default. When you turn it on, the app hands the Discord app on your computer: the kind of work (for example "Writing"), model, effort and start time. Discord then shows it to others and loads the pet icon from this repository. No file names, project names or prompts. The status stays up while Claude is open, also when nothing is happening; to notice this, the app checks whether the Claude app or a `claude` program is running (names and paths of running programs are compared on your computer and neither stored nor sent).
 - 4 KB per message, at most 200 messages per second, control and bidi characters removed.
 - Received text is only displayed, never executed.
 - No macOS privacy permissions, no sudo, no change to Claude.app, MCP entries or permission modes.

@@ -89,6 +89,7 @@ final class PetController: NSObject {
     private var interval = 0.0
     private var sector: Int?
     private var dragging = false
+    private var dizziness = Dizziness()
     private var hoverSince: Double?
     private var leftSince: Double?
     private var barShown = false
@@ -117,10 +118,11 @@ final class PetController: NSObject {
         barPanel.contentView = barHost
         bubblePanel.ignoresMouseEvents = true
 
-        petView.onDragStart = { [weak self] in self?.dragging = true; self?.model.wake(); self?.schedule(1.0 / 30) }
+        petView.onDragStart = { [weak self] in self?.dragging = true; self?.dizziness.pickUp(); self?.model.wake(); self?.schedule(1.0 / 30) }
         petView.onDrag = { [weak self] origin in
             guard let self = self else { return }
             self.home = origin
+            self.dizziness.carried(to: origin, at: self.model.now)
             self.petPanel.setFrameOrigin(origin)
             self.layoutPanels()
         }
@@ -321,6 +323,7 @@ final class PetController: NSObject {
         input.cursorNear = near
         input.hovering = hovering || now < clickUntil
         input.dragging = dragging
+        input.dizzy = dizziness.active(at: now)
         input.agents = focus.session?.agents.count ?? 0
         let pose = director.update(input, at: now)
         if pose != lastPose, let f = renderer.render(pose) {
@@ -331,7 +334,7 @@ final class PetController: NSObject {
         if !petPanel.isVisible { petPanel.orderFrontRegardless() }
 
         // Re-place the bubble when a prop comes up or goes away, so it stays close.
-        let above = pose.dots != nil || pose.badge != .none
+        let above = pose.dots != nil || pose.badge != .none || pose.stars != nil
         let moved = above != effectAbove
         effectAbove = above
         if moved || (director.prop != .none) != propShown {
@@ -342,7 +345,7 @@ final class PetController: NSObject {
         updateBubble(focus)
         updateBar()
 
-        let busy = dragging || hovering || barShown || near || (focus.scene != .idle && focus.scene != .sleep) || director.presence > 0
+        let busy = input.dizzy || dragging || hovering || barShown || near || (focus.scene != .idle && focus.scene != .sleep) || director.presence > 0
         schedule(busy ? 1.0 / 30 : focus.scene == .sleep ? 0.2 : 0.1)
     }
 

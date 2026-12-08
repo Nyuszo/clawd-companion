@@ -35,7 +35,7 @@ Get the files from the [latest release](https://github.com/Nyuszo/clawd-companio
 
 | System | File | Status |
 |---|---|---|
-| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.5.0.dmg` | built and tested on one Mac |
+| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.6.0.dmg` | built and tested on one Mac |
 | Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features |
 | Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features |
 
@@ -50,10 +50,10 @@ The pet shows reading, writing, searching, commands and agents, holds up two but
 
 **Updating from an older version:** replace the app, then in Settings click **Disconnect** and **Connect** once so that the new hooks are added.
 
-Hover over the pet for Activity, Open Claude and Settings. Drag it anywhere. Double-click opens Claude.
+Hover over the pet for Activity, Open Claude and Settings. Drag it anywhere; fling it around and it gets dizzy. Double-click opens Claude.
 
 ## Show it on Discord (macOS only, off by default)
-Your Discord profile can show what Claude Code is doing, with the model and effort, for example *Writing · Sonnet 5.5-medium*.
+Your Discord profile can show what Claude Code is doing, with the model and effort, for example *Writing · Sonnet 5.5-medium*. It stays up as long as Claude is open, also while it waits.
 
 1. Open the [Discord Developer Portal](https://discord.com/developers/applications), click **New Application** and name it (the name is shown as "Playing …"). Do not name it as if it were an official Anthropic app.
 2. Copy its **Application ID**.
