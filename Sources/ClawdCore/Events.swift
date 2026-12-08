@@ -28,6 +28,7 @@ public struct ActivityEvent: Codable, Equatable {
     public enum Confidence: String, Codable { case confirmed, inferred, unknown }
     public enum Classification: String, Codable, CaseIterable {
         case read, write, search, terminal, test, build, browser, mcp, agent, question, unknown
+        case commit, push, install, delete, websearch, todo
     }
 
     public var version = 1

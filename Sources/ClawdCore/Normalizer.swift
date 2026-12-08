@@ -45,6 +45,11 @@ public enum Classifier {
         let segments = command.lowercased().prefix(4000)
             .components(separatedBy: CharacterSet(charactersIn: ";&|\n"))
         var result = ActivityEvent.Classification.terminal
+        // A line often does several things; the most telling one wins.
+        let order: [ActivityEvent.Classification] = [.terminal, .build, .delete, .install, .commit, .push]
+        func found(_ c: ActivityEvent.Classification) {
+            if order.firstIndex(of: c)! > order.firstIndex(of: result)! { result = c }
+        }
         for segment in segments {
             var words = segment.split(separator: " ").map(String.init)
             while let f = words.first, f.contains("=") || ["env", "sudo", "time", "nice", "npx", "bunx"].contains(f) { words.removeFirst() }
@@ -57,9 +62,23 @@ public enum Classifier {
             if testRunners.contains(program) || sub.prefix(2).contains(where: { $0 == "test" || $0.hasPrefix("test:") || $0 == "pytest" || $0 == "unittest" }) {
                 return .test
             }
+            var rest = Array(words.dropFirst())
+            // "git -C folder -c a=b commit": step over git's own options.
+            while program == "git", let f = rest.first, f.hasPrefix("-") { rest.removeFirst(f == "-c" ? min(2, rest.count) : 1) }
+            let verb = (program == "git" ? rest.first : rest.first { !$0.hasPrefix("-") }) ?? ""
+            let installers: [String: [String]] = [
+                "npm": ["install", "i", "ci", "add"], "pnpm": ["install", "i", "add"], "yarn": ["install", "add"], "bun": ["install", "i", "add"],
+                "pip": ["install"], "pip3": ["install"], "brew": ["install", "upgrade"], "apt": ["install"], "apt-get": ["install"],
+                "cargo": ["add", "install"], "go": ["get", "install"], "bundle": ["install"], "gem": ["install"],
+                "poetry": ["add", "install"], "uv": ["add", "sync"], "winget": ["install"],
+            ]
+            if program == "git" && verb == "push" { found(.push) }
+            if program == "git" && verb == "commit" { found(.commit) }
+            if installers[program]?.contains(verb) == true || (program == "uv" && args.prefix(2) == ["pip", "install"]) { found(.install) }
+            if ["rm", "rmdir", "del", "trash", "remove-item"].contains(program) || (program == "git" && verb == "rm") { found(.delete) }
             let builders = ["make", "xcodebuild", "swiftc", "tsc", "webpack", "gradle", "gradlew", "mvn", "cmake", "ninja"]
             if builders.contains(program) || sub.prefix(2).contains(where: { $0 == "build" || $0.hasPrefix("build:") }) {
-                result = .build
+                found(.build)
             }
         }
         return result
@@ -72,11 +91,14 @@ public enum Classifier {
         case "Grep", "Glob", "LS", "ToolSearch": return .search
         case "Bash", "PowerShell", "Monitor":
             return classifyCommand(input["command"] as? String ?? "")
-        case "WebSearch", "WebFetch": return .browser
+        case "WebSearch": return .websearch
+        case "WebFetch": return .browser
+        case "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet": return .todo
         case "Agent", "Task", "Workflow", "SendMessage": return .agent
         case "AskUserQuestion", "ExitPlanMode": return .question
         default:
             guard tool.hasPrefix("mcp__") else { return .unknown }
+            if tool.hasSuffix("__update_plan") { return .todo }
             // These open a dialog and wait for the user; no permission hook fires for them.
             let asks = ["__request_access", "__request_full_control", "__request_directory", "__propose_branch"]
             return asks.contains { tool.hasSuffix($0) } ? .question : .mcp
@@ -174,7 +196,7 @@ public enum HookNormalizer {
             let input = obj["tool_input"] as? [String: Any] ?? [:]
             let c = Classifier.classify(tool: tool, input: input)
             e.classification = c
-            if c == .test || c == .build { e.confidence = .inferred }
+            if [.test, .build, .commit, .push, .install, .delete].contains(c) { e.confidence = .inferred }
             if let path = (input["file_path"] ?? input["notebook_path"]) as? String, c == .read || c == .write {
                 let safe = Redactor.safeBasename(path)
                 e.targetSafe = safe.name

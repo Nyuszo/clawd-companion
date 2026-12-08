@@ -87,6 +87,28 @@ enum Snapshot {
         return p
     }
 
+    private static func reaction(after: Double = 0.7, _ change: (inout DirectorInput) -> Void) -> Pose {
+        var d = Director(seed: 3)
+        var input = DirectorInput()
+        change(&input)
+        var p = Pose()
+        var t = 0.0
+        while t <= after { p = d.update(input, at: t); t += 1.0 / 30 }
+        return p
+    }
+
+    private static func woken(_ after: Double) -> Pose {
+        var d = Director(seed: 3)
+        var input = DirectorInput()
+        input.scene = .sleep
+        var t = 0.0
+        while t < 1 { _ = d.update(input, at: t); t += 1.0 / 30 }
+        input.scene = .idle
+        var p = Pose()
+        while t <= 1 + after { p = d.update(input, at: t); t += 1.0 / 30 }
+        return p
+    }
+
     private static func contactSheet(_ dir: String) {
         let items: [(String, Pose)] = [
             ("Idle", pose(.idle, after: 0.1)), ("Hover", pose(.idle, after: 0.8, hover: true)), ("Drag", pose(.idle, after: 0.5, drag: true)),
@@ -98,6 +120,12 @@ enum Snapshot {
             ("Thinking", pose(.thinking, after: 1)), ("Permission", pose(.permission, after: 1)), ("Error", pose(.error, after: 0.5)),
             ("Done", pose(.done, after: 0.35)), ("Sleep", pose(.sleep, after: 1.5)), ("Offline", pose(.offline, after: 1)),
             ("Compact, loose", pose(.compacting, after: 0.5)), ("Compact, press", pose(.compacting, after: 1.0)), ("Compact, block", pose(.compacting, after: 1.4)),
+            ("Commit", pose(.commit, after: 1.5)), ("Push", pose(.push, after: 1.6)), ("Install", pose(.install, after: 1.9)),
+            ("Delete", pose(.delete, after: 1.0)), ("Web search", pose(.websearch, after: 1.2)), ("Task list", pose(.todo, after: 2.6)),
+            ("Petted", reaction { $0.petting = true }), ("Greeting", reaction { $0.greeting = true }), ("Annoyed", reaction { $0.annoyed = true }),
+            ("Falling", reaction(after: 0.05) { $0.fall = 0.12 }), ("Rubbing eyes", woken(0.4)), ("Yawning", woken(1.6)),
+            ("Coffee", reaction(after: 1.2) { $0.tired = true; $0.scene = .write }), ("Sweating", reaction(after: 9) { $0.tired = true; $0.scene = .write }),
+            ("Juggling", pose(.idle, after: 59.4)), ("Newspaper", pose(.idle, after: 94)), ("Ball", pose(.idle, after: 127.2)),
             ("Permission, 2nd", pose(.permission, after: 2.0)), ("Idle spark", pose(.idle, after: 25.2)),
         ]
         let cols = 6, cw = 400, ch = 372
@@ -129,7 +157,8 @@ enum Snapshot {
             png(ctx.makeImage()!, dir + "/" + name + ".png")
         }
         let scenes: [PetScene] = [.idle, .sleep, .thinking, .read, .readCode, .write, .search, .browser, .terminal,
-                                  .test, .build, .mcp, .agents, .permission, .error, .done]
+                                  .test, .build, .mcp, .agents, .permission, .error, .done,
+                                  .commit, .push, .install, .delete, .websearch, .todo]
         for scene in scenes {
             var d = Director(seed: 3)
             var input = DirectorInput()
@@ -160,6 +189,31 @@ enum Snapshot {
         var landing: [Pose] = []
         for _ in 0..<4 { landing.append(d.update(input, at: t)); t += 1 / spriteFPS }
         strip("land", landing)
+        // Reactions to the mouse, waking up, the coffee break and the pastimes.
+        func record(_ name: String, _ frames: Int, from: Double = 1, before: PetScene = .idle, _ change: @escaping (inout DirectorInput, Double) -> Void) {
+            var d = Director(seed: 3)
+            var input = DirectorInput()
+            input.scene = before
+            var t = from - 1
+            while t < from { _ = d.update(input, at: t); t += 1 / spriteFPS }
+            var poses: [Pose] = []
+            for i in 0..<frames {
+                change(&input, Double(i) / spriteFPS)
+                poses.append(d.update(input, at: from + Double(i) / spriteFPS))
+            }
+            strip(name, poses)
+        }
+        record("pet", 24) { i, _ in i.petting = true }
+        record("greet", 14) { i, _ in i.greeting = true }
+        record("annoyed", 24) { i, _ in i.annoyed = true }
+        record("fall", 17) { i, e in i.fall = e }
+        record("wake", 26, before: .sleep) { i, _ in i.scene = .idle }
+        record("coffee", 72, before: .write) { i, _ in i.scene = .write; i.tired = true }
+        record("spark", 72, from: 24) { _, _ in }
+        record("juggle", 72, from: 58) { _, _ in }
+        record("news", 72, from: 92) { _, _ in }
+        record("ball", 72, from: 126) { _, _ in }
+
         // Eye tracking: 3 × 3 gaze directions, row major.
         var gaze: [Pose] = []
         for y in [-2.0, 0, 2] {
@@ -243,11 +297,15 @@ enum Snapshot {
                                    (.compacting, 4), (.permission, 3.2), (.done, 2.4), (.idle, 0.8)])
         for (name, scene) in [("reading", PetScene.read), ("writing", .write), ("searching", .search), ("terminal", .terminal),
                               ("building", .build), ("thinking", .thinking), ("agents", .agents), ("waiting", .permission),
-                              ("compacting", .compacting), ("done", .done)] {
+                              ("compacting", .compacting), ("done", .done),
+                              ("committing", .commit), ("pushing", .push), ("installing", .install), ("deleting", .delete),
+                              ("websearch", .websearch), ("tasks", .todo)] {
             record(dir + "/" + name + ".gif", [(.idle, 0.5), (scene, scene == .done ? 2.6 : 4)], agents: scene == .agents ? 3 : 0)
         }
         // The two idle moments only happen at certain times, so the clock starts just before them.
         record(dir + "/playing.gif", [(.idle, 4.6)], from: 23.6)
+        record(dir + "/juggling.gif", [(.idle, 4.6)], from: 57.8)
+        record(dir + "/newspaper.gif", [(.idle, 4.6)], from: 91.8)
         record(dir + "/sleeping.gif", [(.sleep, 4)])
     }
 

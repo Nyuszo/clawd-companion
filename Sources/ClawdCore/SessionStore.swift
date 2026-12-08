@@ -23,6 +23,8 @@ public struct SessionState: Equatable {
     public var agents: Set<String> = []
     public var tasks: [String: (title: String?, done: Bool)] = [:]
     public var turnActive = false
+    /// When the running turn began, on the same clock as `lastSeen`.
+    public var turnStartedAt: Double?
     public var compactingSince: Double?
     public var askedAt: Double?
     public var lastResult: ToolCall?
@@ -203,6 +205,8 @@ public struct SessionStore {
                 }
             }
         }
+        if !s.turnActive { s.turnStartedAt = nil }
+        else if s.turnStartedAt == nil || (e.kind == .promptSubmitted && !late) { s.turnStartedAt = now }
         sessions[e.sessionID] = s
         prune(now: now)
         return true
