@@ -6,6 +6,7 @@ import (
 	"image"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -282,6 +283,7 @@ func (d *desk) petProc(hwnd, message, wparam, lparam uintptr) uintptr {
 			// A click that does not move is not yet a drag.
 			if d.app.Painter.Dragging || abs32(x-r.Left)+abs32(y-r.Top) > 3 {
 				d.app.Painter.Dragging = true
+				d.app.Painter.Carried(int(x)/d.scale(), int(y)/d.scale(), time.Now())
 				setWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), 0, 0, 0x1|0x4|0x10) // move only
 			}
 		}

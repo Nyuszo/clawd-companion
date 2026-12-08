@@ -298,6 +298,7 @@ func runX11(x *xconn, app *App, scale int) error {
 				cx, cy = int(int16(le.Uint16(m[16:]))), int(int16(le.Uint16(m[18:])))
 				if dragging {
 					move(image.Pt(cx-grabX, cy-grabY))
+					app.Painter.Carried(px/scale, py/scale, time.Now())
 				}
 			case 4: // button press
 				switch m[1] {

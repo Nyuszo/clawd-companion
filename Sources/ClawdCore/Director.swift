@@ -55,7 +55,7 @@ public enum PetScene: String, CaseIterable {
 }
 
 public enum Prop: Equatable { case none, book, sheet, twoSheets, laptop, magnifier, blocks, packets, stack }
-public enum EyeStyle: Equatable { case normal, happy, cross }
+public enum EyeStyle: Equatable { case normal, happy, cross, dizzy }
 public enum ScreenMode: Equatable { case code, terminal, test, browser }
 public enum Badge: Equatable { case none, permission, error, offline }
 
@@ -105,6 +105,8 @@ public struct Pose: Equatable {
     public var press = 0.0
     /// Card with a white and a black button; the value is the one lit up.
     public var buttons: Int?
+    /// Stars circling the head; the value is the animation step.
+    public var stars: Int?
     public init() {}
 }
 
@@ -116,6 +118,7 @@ public struct DirectorInput {
     public var cursorNear = false
     public var hovering = false
     public var dragging = false
+    public var dizzy = false
     public var agents = 0
     public var idleMotion = true
     public var props = true
@@ -444,6 +447,24 @@ public struct Director {
         if let l = landStart {
             if t - l >= 0.22 { landStart = nil }
             else { p.squash = t - l < 0.08 ? 4 : t - l < 0.15 ? -1 : 2 }
+        }
+
+        // Dizzy from being flung around: spinning eyes, stars, wobbly legs. Everything else waits.
+        if input.dizzy {
+            let step = still ? 0 : Int(t / 0.11) % 12
+            p.eyes = .dizzy
+            p.stars = step
+            p.eyeX = 0; p.eyeY = 0; p.lid = 0
+            p.prop = .none; p.presence = 0
+            p.dots = nil; p.sleepZ = nil; p.spark = nil; p.confetti = nil; p.badge = .none
+            p.chin = false; p.cheer = false; p.wave = nil; p.buttons = nil
+            if !input.dragging {
+                let sway = still ? 0 : (step / 3) % 4
+                p.leftArm = [3.0, 0, -3, 0][sway]
+                p.rightArm = [-3.0, 0, 3, 0][sway]
+                p.feet = [[0.0, -2, 0, 0], [0, 0, 0, 0], [0, 0, -2, 0], [0, 0, 0, 0]][sway]
+                p.squash = sway % 2 == 0 ? 2 : 0
+            }
         }
 
         // Pixel alignment.

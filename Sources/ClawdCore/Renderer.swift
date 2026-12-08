@@ -207,6 +207,18 @@ public struct PetRenderer {
             } else if p.eyes == .cross {
                 pen.line([(ex - 3, ey + 1), (ex + 3, ey + 7)], C.eye, 2)
                 pen.line([(ex + 3, ey + 1), (ex - 3, ey + 7)], C.eye, 2)
+            } else if p.eyes == .dizzy {
+                // A small spiral that turns; the two eyes turn against each other.
+                let turn = (p.stars ?? 0) % 4
+                let way = dx < 0 ? turn : (4 - turn) % 4
+                let spiral = ["1111111", "0000001", "1111101", "1000101", "1011101", "1000001", "1111111"]
+                for (row, line) in spiral.enumerated() {
+                    for (column, mark) in line.enumerated() where mark == "1" {
+                        var (a, b) = (Double(column - 3), Double(row - 3))
+                        for _ in 0..<way { (a, b) = (-b, a) }
+                        pen.rect(ex + a - 0.5, ey + 4 + b - 0.5, 1, 1, C.eye)
+                    }
+                }
             } else if p.lid >= 1 {
                 pen.rect(ex - 3, ey + 5, 6, 1.5, C.eye)
             } else {
@@ -589,6 +601,15 @@ public struct PetRenderer {
                 pen.line([(x, y), (x + cos(angle) * length, y + sin(angle) * length)], Palette.of(theme).light, 1.5)
             }
             pen.rect(x - 1.5, y - 1.5, 3, 3, C.gold)
+        }
+        if let s = p.stars {
+            for j in 0..<3 {
+                let a = (Double(s) / 12 + Double(j) / 3) * 2 * .pi
+                let x = (cx + cos(a) * 19).rounded(), y = (9 + sin(a) * 4).rounded()
+                pen.rect(x - 3, y - 1, 6, 2, C.gold)
+                pen.rect(x - 1, y - 3, 2, 6, C.gold)
+                pen.rect(x - 1, y - 1, 2, 2, C.paper)
+            }
         }
         if let d = p.dots {
             for j in 0..<3 {

@@ -446,5 +446,32 @@ do {
     check(at(9999, effect: true) + 160 - 2 * 2 == 800, "W04 dots stay visible")
 }
 
+do {
+    func carried(_ distance: CGFloat, over seconds: Double) -> Dizziness {
+        var d = Dizziness()
+        d.pickUp()
+        for i in 0...30 { d.carried(to: CGPoint(x: distance * CGFloat(i) / 30, y: 0), at: 1 + seconds * Double(i) / 30) }
+        return d
+    }
+    check(!carried(600, over: 0.8).active(at: 2), "Y01 gentle moving is fine")
+    check(carried(1500, over: 0.3).active(at: 2), "Y02 flinging makes dizzy")
+    check(!carried(1500, over: 0.3).active(at: 6), "Y03 it passes")
+    var input = DirectorInput()
+    input.scene = .write
+    input.dizzy = true
+    var director = Director()
+    let pose = run(&director, input, from: 0, to: 1)
+    check(pose.eyes == .dizzy && pose.stars != nil && pose.prop == .none, "Y04 spinning eyes and stars")
+}
+do {
+    func shown(_ s: SessionStatus?, _ open: Bool, _ quiet: Double) -> String? { DiscordActivity.details(status: s, claudeOpen: open, quietFor: quiet) }
+    check(shown(.stale(nil), true, 200) == "Waiting for a reply", "Z01 a long silence keeps the status")
+    check(shown(nil, true, .infinity) == "Claude is open", "Z02 open without a session")
+    check(shown(.idle, true, 4000) == "Waiting for the next task", "Z03 stays while open")
+    check(shown(.idle, false, 4000) == nil && shown(nil, false, .infinity) == nil, "Z04 gone when Claude is closed")
+    check(ClaudeProgram.isCommandLine("/usr/local/bin/claude") && ClaudeProgram.isCommandLine("/x/share/claude/versions/2.1.0"), "Z05 terminal version")
+    check(!ClaudeProgram.isCommandLine("/Applications/X.app/Contents/MacOS/ClawdCompanion"), "Z06 not the pet itself")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

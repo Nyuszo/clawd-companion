@@ -35,6 +35,12 @@ type Painter struct {
 	heldAt   time.Time
 	landedAt time.Time
 
+	heat       float64
+	carriedX   int
+	carriedY   int
+	carriedAt  time.Time
+	dizzyUntil time.Time
+
 	BubbleBelow bool // set when there is no room above the pet
 	shown       string
 	boxes       map[string]image.Rectangle
@@ -97,6 +103,14 @@ func (p *Painter) Frame(v View, now time.Time, near bool, gazeX, gazeY int) *ima
 		if k := int(now.Sub(p.landedAt).Seconds() * fps); k >= 0 && k < 3 {
 			strip, index = p.strips["land"], k
 		}
+	}
+	if now.Before(p.dizzyUntil) {
+		strip = p.strips["dizzy"]
+		index = int(now.Sub(p.start).Seconds()*fps) % (strip.Bounds().Dy() / frameH)
+		if index < 0 {
+			index = 0
+		}
+		p.shown = "dizzy"
 	}
 	draw.Draw(img, image.Rect(petX, petY, petX+frameW, petY+frameH), strip, image.Pt(0, index*frameH), draw.Over)
 	if v.Title != "" && !p.Quiet && !p.Dragging {

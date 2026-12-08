@@ -46,9 +46,28 @@ public struct DiscordActivity: Equatable, Sendable {
         }
     }
 
+    /// What to show, or nil to show nothing. While Claude is open the status stays up,
+    /// also when no answer has arrived for a while. `quietFor` is the time since the session's last event.
+    public static func details(status: SessionStatus?, claudeOpen: Bool, quietFor: Double) -> String? {
+        let open = claudeOpen ? "Claude is open" : nil
+        switch status {
+        case nil, .ended: return open
+        case .stale: return claudeOpen && quietFor < 1800 ? "Waiting for a reply" : open
+        case .idle, .replyReady: return claudeOpen || quietFor < 300 ? "Waiting for the next task" : nil
+        case .some(let s): return text(for: s)
+        }
+    }
+
     public var json: [String: Any] {
         ["details": details, "state": state, "timestamps": ["start": start],
          "assets": ["large_image": Self.image, "large_text": "Clawd Companion (unofficial)"]]
+    }
+}
+
+/// Recognises the command line version of Claude Code among running programs.
+public enum ClaudeProgram {
+    public static func isCommandLine(_ path: String) -> Bool {
+        (path as NSString).lastPathComponent == "claude" || path.contains("/claude/versions/")
     }
 }
 

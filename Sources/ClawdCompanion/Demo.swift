@@ -149,6 +149,13 @@ enum Snapshot {
         var carried: [Pose] = []
         for _ in 0..<24 { carried.append(d.update(input, at: t)); t += 1 / spriteFPS }
         strip("drag", carried)
+        input.dizzy = true
+        input.dragging = false
+        var spun = Director(seed: 5)
+        var spinning: [Pose] = []
+        for i in 0..<16 { spinning.append(spun.update(input, at: Double(i) / spriteFPS)) }
+        strip("dizzy", spinning)
+        input.dizzy = false
         input.dragging = false
         var landing: [Pose] = []
         for _ in 0..<4 { landing.append(d.update(input, at: t)); t += 1 / spriteFPS }
