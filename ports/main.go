@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "3.6.0"
+const version = "3.7.0"
 
 // App is what a platform window needs: events in, pictures out.
 type App struct {
@@ -42,6 +42,10 @@ func (a *App) Picture(scale int, near bool, gazeX, gazeY int) []byte {
 		default:
 		}
 		break
+	}
+	if a.Painter.react.touched {
+		a.Painter.react.touched = false
+		a.Store.lastSeen = now // a touch wakes it
 	}
 	a.buf = toBGRA(a.Painter.Frame(a.Store.View(now), now, near, gazeX, gazeY), scale, a.buf)
 	return a.buf

@@ -239,7 +239,7 @@ public struct PetRenderer {
 
     /// True while both paws are busy holding or operating something.
     private func reaching(_ p: Pose) -> Bool {
-        p.presence > 0 && [.book, .sheet, .twoSheets, .laptop, .blocks, .stack].contains(p.prop)
+        p.presence > 0 && [.book, .sheet, .twoSheets, .laptop, .blocks, .stack, .stamp, .parcels, .clipboard, .coffee].contains(p.prop)
     }
 
     /// Raised arm: one stubby nub with a rounded paw on top.
@@ -292,6 +292,13 @@ public struct PetRenderer {
         case .blocks: drawBlocks(pen, p)
         case .packets: drawPackets(pen, p)
         case .stack: drawStack(pen, p)
+        case .stamp: drawStamp(pen, p)
+        case .rocket: drawRocket(pen, p)
+        case .parcels: drawParcels(pen, p)
+        case .bin: drawBin(pen, p)
+        case .telescope: drawTelescope(pen, p)
+        case .clipboard: drawClipboard(pen, p)
+        case .coffee: drawCoffee(pen, p)
         case .none: break
         }
     }
@@ -576,6 +583,182 @@ public struct PetRenderer {
         for side in [-1.0, 1.0] { reachingPaw(pen, p, side: side, x: cx + side * (half - 2 + 7 * p.press), y: top - 1 + 3 * p.press, squash: p.press * 2) }
     }
 
+    private func box(_ pen: Pen, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ hex: UInt32) {
+        pen.rect(x - 1, y - 1, w + 2, h + 2, C.outline)
+        pen.rect(x, y, w, h, hex)
+    }
+
+    /// A parcel gets its stamp.
+    private func drawStamp(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx, lift = (1 - p.presence) * 14
+        let beat = p.tick % 12
+        box(pen, cx - 17, 57 + lift, 34, 14, C.folder)
+        pen.rect(cx - 17, 57 + lift, 34, 2, C.paper2)
+        pen.rect(cx - 3, 57 + lift, 6, 14, C.paper2)
+        if p.tick >= 7 {
+            pen.line([(cx + 5, 65 + lift), (cx + 8, 68 + lift), (cx + 14, 61 + lift)], C.outline, 4)
+            pen.line([(cx + 5, 65 + lift), (cx + 8, 68 + lift), (cx + 14, 61 + lift)], C.green, 2)
+        }
+        let down = beat >= 6 && beat < 8
+        let y = (down ? 54.0 : 51 - Double(min(beat, 5)) * 0.5) + lift
+        box(pen, cx + 6, y, 10, 3, C.laptopLight)
+        box(pen, cx + 8, y - 6, 6, 5, C.red)
+        reachingPaw(pen, p, side: 1, x: cx + 14, y: y - 6)
+        reachingPaw(pen, p, side: -1, x: cx - 19, y: 64 + lift)
+    }
+
+    /// A little rocket takes off beside the pet.
+    private func drawRocket(_ pen: Pen, _ p: Pose) {
+        let u = Double(p.tick % 22) / 22
+        let fly = max(0, u - 0.25) / 0.75
+        let x = 85.0 + (u < 0.25 ? Double(p.tick % 2) - 0.5 : 0)
+        let y = 56 - fly * fly * 48 + (1 - p.presence) * 14
+        pen.rect(x - 8, 71, 16, 2, C.laptopLight)
+        if u > 0.12 {
+            for j in 0..<4 {
+                let s = 3 + Double((p.tick + j) % 3)
+                pen.ellipse(x - 10 + Double(j) * 5, 68 - Double((p.tick + j) % 2), s, s, C.paper2, CGFloat(max(0, 1 - fly)))
+            }
+            box(pen, x - 2, y + 15, 4, 3 + Double(p.tick % 3), C.gold)
+        }
+        box(pen, x - 4, y, 8, 14, C.paper)
+        pen.poly([(x - 4, y), (x, y - 6), (x + 4, y)], C.red)
+        pen.ellipse(x - 2.5, y + 3, 5, 5, C.blue)
+        pen.poly([(x - 4, y + 9), (x - 8, y + 15), (x - 4, y + 14)], C.red)
+        pen.poly([(x + 4, y + 9), (x + 8, y + 15), (x + 4, y + 14)], C.red)
+    }
+
+    /// Parcels drop in from above and are caught and stacked.
+    private func drawParcels(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx, lift = (1 - p.presence) * 14
+        let round = p.tick / 11, u = Double(p.tick % 11) / 11
+        let side = round % 2 == 0 ? -1.0 : 1
+        for i in 0..<min(round % 4, 3) {
+            let y = 63 - Double(i) * 8 + lift
+            box(pen, cx - 8 + Double(i % 2) * 2, y, 14, 7, i == 1 ? C.paper2 : C.folder)
+            pen.rect(cx - 2 + Double(i % 2) * 2, y, 2, 7, C.gold)
+        }
+        let x = cx + side * 31, y = 2 + min(1, u * 1.3) * 48
+        if p.presence >= 1 {
+            box(pen, x - 6, y, 12, 10, C.folder)
+            pen.rect(x - 1, y, 2, 10, C.gold)
+        }
+        for s in [-1.0, 1.0] {
+            reachingPaw(pen, p, side: s, x: cx + s * 27, y: s == side && u > 0.45 ? 61 : 64)
+        }
+    }
+
+    /// Crumpled paper flies into the bin.
+    private func drawBin(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx, lift = (1 - p.presence) * 14
+        let x = 81.0, top = 56 + lift
+        box(pen, x - 8, top, 16, 15, C.laptopLight)
+        for i in 0..<3 { pen.rect(x - 5 + Double(i) * 4, top + 3, 2, 10, C.laptop) }
+        box(pen, x - 10, top - 3, 20, 2, C.paper2)
+        guard p.presence >= 1 else { return }
+        let u = Double(p.tick % 12) / 12
+        if u < 0.25 { paw(pen, x: cx - 30, y: 46) }
+        let t = max(0, u - 0.25) / 0.75
+        let bx = cx - 30 + (x - cx + 30) * t
+        // The throw passes below the face.
+        let by = 44 + (top - 48) * t - sin(t * .pi) * 8
+        if t < 0.97 {
+            pen.ellipse(bx - 4, by - 4, 9, 9, C.outline)
+            pen.ellipse(bx - 3, by - 3, 7, 7, C.paper)
+            pen.rect(bx - 1, by - 1, 2, 2, C.paper2)
+        }
+    }
+
+    /// Looking far away through a telescope.
+    private func drawTelescope(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx, y = Self.cy + p.bodyDY
+        let swing = sin(Double(p.tick) / 9) * 3 + (1 - p.presence) * 16
+        let a = (cx + 9, y - 4), b = (cx + 42, y - 18 + swing)
+        pen.line([a, b], C.outline, 11)
+        pen.line([a, b], C.laptopLight, 8)
+        let mid = ((a.0 + b.0) / 2, (a.1 + b.1) / 2)
+        pen.line([mid, b], C.blue, 11)
+        pen.line([(b.0 - 3, b.1 + 1.5), b], C.paper, 12)
+        paw(pen, x: mid.0 - 3, y: mid.1 + 7)
+        if p.tick % 14 < 7 {
+            pen.rect(87, 3, 2, 8, C.gold); pen.rect(84, 6, 8, 2, C.gold)
+        } else {
+            pen.rect(87, 5, 2, 4, C.paper); pen.rect(86, 6, 4, 2, C.paper)
+        }
+    }
+
+    /// Ticking off a list, one line after the other.
+    private func drawClipboard(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx, lift = (1 - p.presence) * 16
+        let top = 46 + lift
+        box(pen, cx - 15, top, 30, 25, C.folder)
+        pen.rect(cx - 12, top + 3, 24, 20, C.paper)
+        box(pen, cx - 5, top - 2, 10, 4, C.laptopLight)
+        let done = (p.tick / 8) % 5
+        for i in 0..<4 {
+            let y = top + 5 + Double(i) * 4.5
+            pen.rect(cx - 10, y, 3, 3, C.ink)
+            if i < done { pen.line([(cx - 10, y + 1), (cx - 8.5, y + 3), (cx - 5, y - 1)], C.green, 1.5) }
+            pen.rect(cx - 3, y + 1, i % 2 == 0 ? 12 : 9, 1.5, C.ink)
+        }
+        let row = Double(min(done, 3))
+        let px = cx + 12 + Double(p.tick % 3), py = top + 6 + row * 4.5
+        pen.line([(px, py), (px + 6, py - 7)], C.outline, 4)
+        pen.line([(px, py), (px + 6, py - 7)], C.gold, 2)
+        reachingPaw(pen, p, side: 1, x: px + 7, y: py - 6)
+        reachingPaw(pen, p, side: -1, x: cx - 17, y: top + 16)
+    }
+
+    /// A break: the cup goes up for a sip now and then.
+    private func drawCoffee(_ pen: Pen, _ p: Pose) {
+        let cx = Self.cx, lift = (1 - p.presence) * 16
+        let sip = p.readLine == 1
+        let top = (sip ? 38.0 : 54) + lift
+        box(pen, cx - 8, top, 16, 14, C.paper)
+        box(pen, cx + 9, top + 3, 3, 7, C.paper)
+        pen.rect(cx - 8, top + 4, 16, 3, C.red)
+        if !sip {
+            pen.rect(cx - 6, top, 12, 2, 0x5A3A28)
+            for j in 0..<2 {
+                let rise = Double((p.tick + j * 3) % 6)
+                pen.rect(cx - 4 + Double(j) * 7 + Double((p.tick + j) % 2), top - 4 - rise, 2, 3, C.paper2, CGFloat(1 - rise / 7))
+            }
+        }
+        reachingPaw(pen, p, side: -1, x: cx - 11, y: top + 9)
+        reachingPaw(pen, p, side: 1, x: cx + 13, y: top + 9)
+    }
+
+    private func drawPlay(_ pen: Pen, _ p: Pose, _ play: IdlePlay) {
+        let cx = Self.cx
+        func ball(_ x: Double, _ y: Double, _ r: Double, _ hex: UInt32) {
+            pen.ellipse(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2, C.outline)
+            pen.ellipse(x - r, y - r, r * 2, r * 2, hex)
+            pen.rect(x - r / 2, y - r / 2, 2, 2, C.paper)
+        }
+        switch play {
+        case .juggle:
+            for j in 0..<3 {
+                let u = (Double(p.playStep) / 18 + Double(j) / 3).truncatingRemainder(dividingBy: 1)
+                let side = u < 0.5 ? u * 2 : 2 - u * 2
+                // Up and over the head, back in front of the belly, never across the face.
+                ball(cx - 30 + side * 60, 34 + sin(side * .pi) * (u < 0.5 ? -28 : 12), 3.5, [C.gold, C.blue, C.green][j])
+            }
+        case .news:
+            box(pen, cx - 26, 40, 52, 28, C.paper)
+            pen.rect(cx - 0.5, 40, 1, 28, C.ink)
+            pen.rect(cx - 22, 43, 18, 4, C.ink)
+            for i in 0..<4 {
+                pen.rect(cx - 22, 50 + Double(i) * 4, 18 - Double((i + p.playStep / 6) % 3) * 2, 1.5, C.paper2)
+                pen.rect(cx + 4, 45 + Double(i) * 5, 18 - Double((i + p.playStep / 6) % 2) * 4, 1.5, C.paper2)
+            }
+            paw(pen, x: cx - 26, y: 56)
+            paw(pen, x: cx + 26, y: 56)
+        case .ball:
+            let hop = abs(sin(Double(p.playStep) * 0.5))
+            ball(84, 66 - hop * 24, 6, C.red)
+        }
+    }
+
     // MARK: - Effects (click-through)
 
     private func drawEffects(_ pen: Pen, _ p: Pose) {
@@ -602,6 +785,41 @@ public struct PetRenderer {
             }
             pen.rect(x - 1.5, y - 1.5, 3, 3, C.gold)
         }
+        if let h = p.hearts {
+            for j in 0..<3 {
+                let rise = Double((h + j * 4) % 12)
+                let x = [14.0, 45, 78][j] + Double((h / 3 + j) % 2) * 2, y = 14 - rise
+                let a = CGFloat(1 - rise / 16)
+                for (dx, dy, w) in [(0.0, 0.0, 3.0), (4, 0, 3), (0, 1, 7), (1, 3, 5), (2, 4, 3), (3, 5, 1)] {
+                    pen.rect(x + dx, y + dy, w, w > 3 || dy == 1 ? 2 : 1.5, 0xF0637A, a)
+                }
+            }
+        }
+        if p.angry {
+            // Frowning brows and the little cross of annoyance.
+            let y = Self.cy + p.bodyDY - 11 + p.squash
+            pen.line([(cx - 15 + p.eyeX, y), (cx - 6 + p.eyeX, y + 4)], C.eye, 2)
+            pen.line([(cx + 15 + p.eyeX, y), (cx + 6 + p.eyeX, y + 4)], C.eye, 2)
+            for (x1, y1, x2, y2) in [(76.0, 8.0, 80.0, 12.0), (88, 8, 84, 12), (76, 20, 80, 16), (88, 20, 84, 16)] {
+                pen.line([(x1, y1), (x2, y2)], C.red, 2.5)
+            }
+        }
+        if p.yawn {
+            let y = Self.cy + p.bodyDY + 1
+            pen.ellipse(cx - 6, y, 12, 11, C.outline)
+            pen.ellipse(cx - 4, y + 4, 8, 6, C.red)
+        }
+        if let r = p.rub {
+            for s in [-1.0, 1.0] { paw(pen, x: cx + s * 11, y: Self.cy + p.bodyDY - 5 + Double(r) * 2 * s) }
+        }
+        if let w = p.sweat {
+            let y = 14 + Double(w) * 2
+            let a = CGFloat(w > 5 ? 0.5 : 1)
+            pen.poly([(76, y), (72.5, y + 6), (79.5, y + 6)], C.blue, a)
+            pen.ellipse(72.5, y + 3.5, 7, 6, C.blue, a)
+            pen.rect(74, y + 5, 2, 2, C.paper, a)
+        }
+        if let play = p.play { drawPlay(pen, p, play) }
         if let s = p.stars {
             for j in 0..<3 {
                 let a = (Double(s) / 12 + Double(j) / 3) * 2 * .pi

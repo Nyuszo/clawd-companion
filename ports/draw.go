@@ -43,6 +43,7 @@ type Painter struct {
 
 	BubbleBelow bool // set when there is no room above the pet
 	shown       string
+	react       reactions
 	boxes       map[string]image.Rectangle
 }
 
@@ -89,6 +90,10 @@ func (p *Painter) Frame(v View, now time.Time, near bool, gazeX, gazeY int) *ima
 		strip, index = p.strips["idle"], 0
 	}
 	p.shown = v.Scene
+	if name, since := p.reaction(v, near, now); name != "" {
+		strip, index = p.frameAt(name, since)
+		p.shown = name
+	}
 	// Being carried overrides every activity; letting go plays a short landing.
 	if p.Dragging {
 		if !p.wasHeld {
@@ -112,12 +117,18 @@ func (p *Painter) Frame(v View, now time.Time, near bool, gazeX, gazeY int) *ima
 		}
 		p.shown = "dizzy"
 	}
+	if p.Dragging {
+		p.shown = "drag"
+	}
 	draw.Draw(img, image.Rect(petX, petY, petX+frameW, petY+frameH), strip, image.Pt(0, index*frameH), draw.Over)
+	if v.Long && !p.Dragging && !now.Before(p.dizzyUntil) {
+		sweat(img, now)
+	}
 	if v.Title != "" && !p.Quiet && !p.Dragging {
 		// Thinking dots and badges sit above the head, so the bubble moves up for them.
 		edge := petY + 22
 		switch v.Scene {
-		case "thinking", "permission", "error":
+		case "thinking", "permission", "error", "push", "install", "websearch":
 			edge = petY + 4
 		}
 		if p.BubbleBelow {

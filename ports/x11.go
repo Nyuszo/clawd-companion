@@ -284,7 +284,8 @@ func runX11(x *xconn, app *App, scale int) error {
 	tick := time.NewTicker(time.Second / fps)
 	defer tick.Stop()
 	var cx, cy, grabX, grabY, ticks int
-	var dragging bool
+	var dragging, pressed bool
+	var downX, downY int
 	var last, lastShape []byte
 	for {
 		select {
@@ -296,6 +297,15 @@ func runX11(x *xconn, app *App, scale int) error {
 				return fmt.Errorf("X error %d on request %d", m[1], m[10])
 			case 1: // pointer position
 				cx, cy = int(int16(le.Uint16(m[16:]))), int(int16(le.Uint16(m[18:])))
+				if pressed && !dragging && abs(cx-downX)+abs(cy-downY) > 3 {
+					dragging, app.Painter.Dragging = true, true
+					app.Painter.PickUp(py / scale)
+				}
+				if !pressed {
+					box := app.Painter.Box()
+					over := image.Pt((cx-px)/scale, (cy-py)/scale).In(box)
+					app.Painter.Pointer(cx/scale, over, time.Now())
+				}
 				if dragging {
 					move(image.Pt(cx-grabX, cy-grabY))
 					app.Painter.Carried(px/scale, py/scale, time.Now())
@@ -303,7 +313,9 @@ func runX11(x *xconn, app *App, scale int) error {
 			case 4: // button press
 				switch m[1] {
 				case 1:
-					dragging, app.Painter.Dragging = true, true
+					pressed = true
+					downX = px + int(int16(le.Uint16(m[24:])))
+					downY = py + int(int16(le.Uint16(m[26:])))
 					grabX, grabY = int(int16(le.Uint16(m[24:]))), int(int16(le.Uint16(m[26:])))
 				case 2:
 					return nil // middle click quits
@@ -311,7 +323,14 @@ func runX11(x *xconn, app *App, scale int) error {
 					app.Painter.Dark = !app.Painter.Dark
 				}
 			case 5:
-				if m[1] == 1 {
+				if m[1] == 1 && !dragging {
+					if pressed {
+						app.Painter.Click(time.Now())
+					}
+					pressed = false
+				} else if m[1] == 1 {
+					pressed = false
+					app.Painter.PutDown(py/scale, time.Now())
 					dragging, app.Painter.Dragging = false, false
 					app.Painter.shown = "" // measure the resting figure
 					home = place(image.Pt(px, py), scale, app.Painter.Box(), screen)
@@ -353,4 +372,11 @@ func runX11(x *xconn, app *App, scale int) error {
 			}
 		}
 	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

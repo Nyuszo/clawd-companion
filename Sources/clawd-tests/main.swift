@@ -473,5 +473,60 @@ do {
     check(!ClaudeProgram.isCommandLine("/Applications/X.app/Contents/MacOS/ClawdCompanion"), "Z06 not the pet itself")
 }
 
+do {
+    func c(_ s: String) -> ActivityEvent.Classification { Classifier.classifyCommand(s) }
+    check(c("git commit -m x") == .commit && c("git -C /a/b commit") == .commit, "N01 commit")
+    check(c("git add . && git commit -m x && git push") == .push, "N02 push wins")
+    check(c("npm install") == .install && c("pip install requests") == .install && c("brew upgrade") == .install, "N03 install")
+    check(c("rm -rf build") == .delete && c("git rm a.txt") == .delete, "N04 delete")
+    check(c("npm test && git push") == .test, "N05 tests still win")
+    check(c("git log --oneline") == .terminal && c("echo git push") == .terminal, "N06 talking about it is not doing it")
+    check(Classifier.classify(tool: "WebSearch", input: [:]) == .websearch && Classifier.classify(tool: "TodoWrite", input: [:]) == .todo
+          && Classifier.classify(tool: "mcp__x__update_plan", input: [:]) == .todo, "N07 web search and task list")
+}
+do {
+    var stroke = Petting()
+    for (i, x) in [0.0, 30, 0, 30, 0, 30].enumerated() { stroke.pointer(x: x, over: true, at: 1 + Double(i) * 0.2) }
+    check(stroke.active(at: 2.1) && !stroke.active(at: 5), "R01 petting is noticed and passes")
+    var pass = Petting()
+    for i in 0..<10 { pass.pointer(x: Double(i) * 15, over: true, at: 1 + Double(i) * 0.1) }
+    check(!pass.active(at: 2), "R02 passing over is not petting")
+    var mood = ClickMood()
+    mood.click(at: 1)
+    check(mood.greeting(at: 1.5) && !mood.annoyed(at: 1.5), "R03 one click greets")
+    for i in 0..<4 { mood.click(at: 1.2 + Double(i) * 0.2) }
+    check(mood.annoyed(at: 2) && !mood.greeting(at: 2) && !mood.annoyed(at: 9), "R04 many clicks annoy for a while")
+    func after(_ input: DirectorInput, _ seconds: Double, from first: DirectorInput = DirectorInput()) -> Pose {
+        var d = Director(seed: 3)
+        _ = run(&d, first, from: 0, to: 1)
+        return run(&d, input, from: 1.04, to: 1 + seconds)
+    }
+    var input = DirectorInput()
+    input.petting = true
+    check(after(input, 0.5).hearts != nil, "R05 hearts")
+    input = DirectorInput(); input.annoyed = true
+    check(after(input, 0.5).angry, "R06 annoyed")
+    input = DirectorInput(); input.fall = 0.1
+    check(after(input, 0.2).bodyDY < -5, "R07 falls from above")
+    var asleep = DirectorInput(); asleep.scene = .sleep
+    check(after(DirectorInput(), 0.5, from: asleep).rub != nil && after(DirectorInput(), 1.5, from: asleep).yawn, "R08 rubs eyes, then yawns")
+    input = DirectorInput(); input.scene = .write; input.tired = true
+    let pause = after(input, 2)
+    check(pause.prop == .coffee && pause.sweat != nil, "R09 coffee break during long work")
+    check(after(input, 12).prop == .laptop && after(input, 12).sweat != nil, "R10 back to work, still sweating")
+    var plays: [IdlePlay] = []
+    var d = Director(seed: 3)
+    _ = run(&d, DirectorInput(), from: 0, to: 140) { p, _ in if let k = p.play, plays.last != k { plays.append(k) } }
+    check(plays == [.juggle, .news, .ball], "R11 pastimes take turns")
+    for scene in [PetScene.commit, .push, .install, .delete, .websearch, .todo] {
+        var work = DirectorInput(); work.scene = scene
+        check(after(work, 1.5).prop == scene.prop && scene.prop != .none, "R12 \(scene) has its own prop")
+    }
+    var s = SessionStore()
+    s.apply(hook("UserPromptSubmit", at: 1), now: 1)
+    s.apply(read("PreToolUse", "a", at: 2), now: 700)
+    check(s.sessions["s1"]?.turnStartedAt == 1, "R13 the turn's start is kept")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

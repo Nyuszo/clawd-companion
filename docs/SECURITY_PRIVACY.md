@@ -6,7 +6,7 @@ Event type, session/call/agent/task id, tool name, file name without path, web d
 ## What never leaves the hook process
 Prompts, replies, file contents, commands, search patterns and queries, error texts, transcript paths, full paths, URL paths and parameters.
 
-Commands are read briefly to guess "test" or "build" and then dropped. Suspicious file names (`.env`, key, token, secret, credential …) and files in `.ssh`, `.aws`, `.gnupg` or `secrets` are shown as "protected file". This is a pattern list, not a guarantee: a harmlessly named secret file would be shown.
+Commands are read briefly to guess the kind of work ("test", "build", "commit", "push", "install" or "delete") and then dropped. Suspicious file names (`.env`, key, token, secret, credential …) and files in `.ssh`, `.aws`, `.gnupg` or `secrets` are shown as "protected file". This is a pattern list, not a guarantee: a harmlessly named secret file would be shown.
 
 ## Reading the session log (macOS)
 Claude Code does not tell hooks the model of a session that is already open. The hook therefore reads the last 512 KB of that session's own log (`transcript_path`) in memory and takes one value from it: the model id of the latest reply. That part of the log contains your prompts and replies. Nothing else from it is passed on, stored or sent.

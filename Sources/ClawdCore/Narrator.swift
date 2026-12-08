@@ -30,6 +30,12 @@ public struct Narrator {
         case .mcp: return "Using a tool"
         case .agent: return "Using agents"
         case .question: return "Waiting for you"
+        case .commit: return "Committing"
+        case .push: return "Pushing"
+        case .install: return "Installing packages"
+        case .delete: return "Deleting files"
+        case .websearch: return "Searching the web"
+        case .todo: return "Updating the task list"
         case .unknown: return "Working"
         }
     }

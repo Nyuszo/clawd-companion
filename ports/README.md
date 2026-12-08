@@ -2,7 +2,7 @@
 
 **Not tested on real Windows or Linux yet.** These programs were cross-compiled on a Mac.
 
-Smaller than the macOS app: the animated pet, eyes that follow the mouse, a speech bubble and dragging. No activity window, no Discord status, no compaction animation.
+Smaller than the macOS app: the animated pet with its reactions to the mouse, eyes that follow it, a speech bubble and dragging. No activity window, no Discord status, no compaction animation.
 
 ## Windows
 1. Unzip and start `clawdpet.exe`. The settings window opens.

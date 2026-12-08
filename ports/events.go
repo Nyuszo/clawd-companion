@@ -78,6 +78,13 @@ func classifyCommand(cmd string) string {
 		cmd = cmd[:4000]
 	}
 	result := "terminal"
+	// A line often does several things; the most telling one wins.
+	order := map[string]int{"terminal": 0, "build": 1, "delete": 2, "install": 3, "commit": 4, "push": 5}
+	found := func(c string) {
+		if order[c] > order[result] {
+			result = c
+		}
+	}
 	for _, seg := range strings.FieldsFunc(strings.ToLower(cmd), func(r rune) bool { return strings.ContainsRune(";&|\n", r) }) {
 		words := strings.Fields(seg)
 		for len(words) > 0 && (strings.Contains(words[0], "=") || oneOf(words[0], "env sudo time nice npx bunx")) {
@@ -103,12 +110,45 @@ func classifyCommand(cmd string) string {
 				return "test"
 			}
 		}
+		rest := words[1:]
+		// "git -C folder -c a=b commit": step over git's own options.
+		for program == "git" && len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+			if rest[0] == "-c" && len(rest) > 1 { // lower case also stands for -C
+				rest = rest[1:]
+			}
+			rest = rest[1:]
+		}
+		verb := ""
+		for _, w := range rest {
+			if program == "git" || !strings.HasPrefix(w, "-") {
+				verb = w
+				break
+			}
+		}
+		installers := map[string]string{
+			"npm": "install i ci add", "pnpm": "install i add", "yarn": "install add", "bun": "install i add",
+			"pip": "install", "pip3": "install", "brew": "install upgrade", "apt": "install", "apt-get": "install",
+			"cargo": "add install", "go": "get install", "bundle": "install", "gem": "install",
+			"poetry": "add install", "uv": "add sync", "winget": "install", "winget.exe": "install",
+		}
+		if program == "git" && verb == "push" {
+			found("push")
+		}
+		if program == "git" && verb == "commit" {
+			found("commit")
+		}
+		if verb != "" && oneOf(verb, installers[program]) || program == "uv" && len(rest) > 1 && rest[0] == "pip" && rest[1] == "install" {
+			found("install")
+		}
+		if oneOf(program, "rm rmdir del trash remove-item") || program == "git" && verb == "rm" {
+			found("delete")
+		}
 		if oneOf(program, "make xcodebuild swiftc tsc webpack gradle gradlew mvn cmake ninja msbuild") {
-			result = "build"
+			found("build")
 		}
 		for _, a := range sub {
 			if a == "build" || strings.HasPrefix(a, "build:") {
-				result = "build"
+				found("build")
 			}
 		}
 	}
@@ -134,8 +174,12 @@ func classify(tool, command string) string {
 		return "search"
 	case oneOf(tool, "Bash PowerShell Monitor"):
 		return classifyCommand(command)
-	case oneOf(tool, "WebSearch WebFetch"):
+	case tool == "WebSearch":
+		return "websearch"
+	case tool == "WebFetch":
 		return "browser"
+	case oneOf(tool, "TodoWrite TaskCreate TaskUpdate TaskList TaskGet") || strings.HasSuffix(tool, "__update_plan"):
+		return "todo"
 	case oneOf(tool, "Agent Task Workflow SendMessage"):
 		return "agents"
 	case oneOf(tool, "AskUserQuestion ExitPlanMode"):

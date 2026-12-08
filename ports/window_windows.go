@@ -121,6 +121,7 @@ type desk struct {
 	held        bool
 	grab        point
 	home        image.Point // where the pet was put
+	openAt      time.Time   // a double click opens the settings, unless clicking goes on
 	status      uintptr
 	connectBtn  uintptr
 }
@@ -232,11 +233,16 @@ func (d *desk) drop() {
 	d.held, d.app.Painter.Dragging = false, false
 	releaseCapture.Call()
 	if !moved {
+		d.openAt = time.Time{}
+		if d.app.Painter.Click(time.Now()) == 2 {
+			d.openAt = time.Now().Add(400 * time.Millisecond)
+		}
 		return
 	}
 	var r rect
 	getWindowRect.Call(d.pet, uintptr(unsafe.Pointer(&r)))
 	at := image.Pt(int(r.Left), int(r.Top))
+	d.app.Painter.PutDown(at.Y/d.scale(), time.Now())
 	d.app.Painter.shown = "" // measure the resting figure
 	d.home = place(at, d.scale(), d.app.Painter.Box(), d.monitor(at))
 	d.moveTo(d.home)
@@ -264,7 +270,7 @@ func (d *desk) menu(owner uintptr) {
 
 func (d *desk) petProc(hwnd, message, wparam, lparam uintptr) uintptr {
 	switch message {
-	case wmLButtonDown:
+	case wmLButtonDown, wmLButtonDblClk:
 		var cursor point
 		var r rect
 		getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
@@ -282,17 +288,22 @@ func (d *desk) petProc(hwnd, message, wparam, lparam uintptr) uintptr {
 			x, y := cursor.X-d.grab.X, cursor.Y-d.grab.Y
 			// A click that does not move is not yet a drag.
 			if d.app.Painter.Dragging || abs32(x-r.Left)+abs32(y-r.Top) > 3 {
+				if !d.app.Painter.Dragging {
+					d.app.Painter.PickUp(int(r.Top) / d.scale())
+				}
 				d.app.Painter.Dragging = true
 				d.app.Painter.Carried(int(x)/d.scale(), int(y)/d.scale(), time.Now())
 				setWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), 0, 0, 0x1|0x4|0x10) // move only
 			}
 		}
+		if !d.held {
+			var cursor point
+			getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
+			d.app.Painter.Pointer(int(cursor.X)/d.scale(), true, time.Now())
+		}
 		return 0
 	case wmLButtonUp, wmCaptureChanged:
 		d.drop()
-		return 0
-	case wmLButtonDblClk:
-		d.openPanel()
 		return 0
 	case wmRButtonUp:
 		d.menu(hwnd)
@@ -307,6 +318,10 @@ func (d *desk) petProc(hwnd, message, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmTimer:
 		d.paint()
+		if !d.openAt.IsZero() && time.Now().After(d.openAt) {
+			d.openAt = time.Time{}
+			d.openPanel()
+		}
 		if d.app.Show {
 			d.app.Show = false
 			d.openPanel()

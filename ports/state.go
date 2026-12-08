@@ -14,6 +14,7 @@ type session struct {
 	flashAt   time.Time
 	last      Event
 	updatedAt time.Time
+	turnAt    time.Time // when the running turn began
 }
 
 // Store turns events into one displayed scene. It only reflects what was received.
@@ -39,6 +40,14 @@ func (s *Store) Apply(e Event, now time.Time) {
 		s.sessions[e.Session] = x
 	}
 	x.updatedAt = now
+	defer func() {
+		switch {
+		case !x.thinking:
+			x.turnAt = time.Time{}
+		case x.turnAt.IsZero() || e.Kind == "prompt":
+			x.turnAt = now
+		}
+	}()
 	key := e.CallID
 	if key == "" {
 		key = e.Tool
@@ -79,11 +88,13 @@ func (s *Store) Apply(e Event, now time.Time) {
 type View struct {
 	Scene, Title, Detail string
 	Since                string // changes when the transition animation should restart
+	Long                 bool   // the work has been going on for a long time
 }
 
 var titles = map[string]string{
 	"read": "Reading", "write": "Writing", "search": "Searching", "terminal": "Running a command", "test": "Testing",
-	"build": "Building", "browser": "Browsing", "mcp": "Using a tool", "agents": "Using agents", "unknown": "Working",
+	"build": "Building", "commit": "Committing", "push": "Pushing", "install": "Installing packages",
+	"delete": "Deleting files", "websearch": "Searching the web", "todo": "Updating the task list", "browser": "Browsing", "mcp": "Using a tool", "agents": "Using agents", "unknown": "Working",
 }
 
 // detail is the file or domain if there is one, otherwise the tool name.
@@ -152,6 +163,7 @@ func (s *Store) View(now time.Time) View {
 			v = View{Scene: "thinking", Title: "Thinking"}
 		}
 		v.Since = v.Scene
+		v.Long = !x.turnAt.IsZero() && now.Sub(x.turnAt) > longWork && v.Scene != "permission"
 		if rank(v.Scene) > rank(best.Scene) || (rank(v.Scene) == rank(best.Scene) && x.updatedAt.After(bestAt)) {
 			best, bestAt = v, x.updatedAt
 		}

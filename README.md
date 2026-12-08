@@ -28,14 +28,28 @@ A small desktop pet that shows what Claude Code is doing.
 <td align="center"><img src="docs/animations/playing.gif" width="194" alt="Playing while idle"><br>Playing while idle</td>
 <td align="center"><img src="docs/animations/sleeping.gif" width="194" alt="Sleeping"><br>Sleeping</td>
 </tr>
+<tr>
+<td align="center"><img src="docs/animations/committing.gif" width="194" alt="Committing"><br>Committing</td>
+<td align="center"><img src="docs/animations/pushing.gif" width="194" alt="Pushing"><br>Pushing</td>
+<td align="center"><img src="docs/animations/installing.gif" width="194" alt="Installing packages"><br>Installing packages</td>
+<td align="center"><img src="docs/animations/deleting.gif" width="194" alt="Deleting files"><br>Deleting files</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/animations/websearch.gif" width="194" alt="Searching the web"><br>Searching the web</td>
+<td align="center"><img src="docs/animations/tasks.gif" width="194" alt="Task list"><br>Task list</td>
+<td align="center"><img src="docs/animations/juggling.gif" width="194" alt="Juggling"><br>Juggling</td>
+<td align="center"><img src="docs/animations/newspaper.gif" width="194" alt="Newspaper"><br>Newspaper</td>
+</tr>
 </table>
+
+It also reacts to you: stroke it with the mouse (hearts), click it (it waves), click it again and again (it gets annoyed), let go of it well above where you picked it up (it drops onto its feet), fling it around (dizzy). Woken up it rubs its eyes and yawns, and during work longer than ten minutes it sweats and takes coffee breaks.
 
 ## Download
 Get the files from the [latest release](https://github.com/Nyuszo/clawd-companion/releases/latest).
 
 | System | File | Status |
 |---|---|---|
-| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.6.0.dmg` | built and tested on one Mac |
+| macOS 14+ (Apple Silicon) | `Clawd-Companion-3.7.0.dmg` | built and tested on one Mac |
 | Windows 10/11 (x86-64) | `ClawdCompanion-windows-amd64.zip` | **untested**, fewer features |
 | Linux X11/XWayland | `ClawdCompanion-linux-amd64.tar.gz` / `-arm64` | **untested**, fewer features |
 

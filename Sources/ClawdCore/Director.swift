@@ -3,6 +3,7 @@ import Foundation
 public enum PetScene: String, CaseIterable {
     case idle, sleep, thinking, read, readCode, compare, write, search, browser, terminal, test, build, mcp, agents
     case permission, error, done, offline, compacting
+    case commit, push, install, delete, websearch, todo
 
     public var prop: Prop {
         switch self {
@@ -14,6 +15,12 @@ public enum PetScene: String, CaseIterable {
         case .build: return .blocks
         case .mcp: return .packets
         case .compacting: return .stack
+        case .commit: return .stamp
+        case .push: return .rocket
+        case .install: return .parcels
+        case .delete: return .bin
+        case .websearch: return .telescope
+        case .todo: return .clipboard
         default: return .none
         }
     }
@@ -46,6 +53,12 @@ public enum PetScene: String, CaseIterable {
             case .build: return .build
             case .browser: return .browser
             case .mcp: return .mcp
+            case .commit: return .commit
+            case .push: return .push
+            case .install: return .install
+            case .delete: return .delete
+            case .websearch: return .websearch
+            case .todo: return .todo
             case .agent: return .agents
             case .question: return .permission
             case .unknown: return session.agents.isEmpty ? .thinking : .agents
@@ -54,7 +67,8 @@ public enum PetScene: String, CaseIterable {
     }
 }
 
-public enum Prop: Equatable { case none, book, sheet, twoSheets, laptop, magnifier, blocks, packets, stack }
+public enum Prop: Equatable { case none, book, sheet, twoSheets, laptop, magnifier, blocks, packets, stack, stamp, rocket, parcels, bin, telescope, clipboard, coffee }
+public enum IdlePlay: Equatable { case juggle, news, ball }
 public enum EyeStyle: Equatable { case normal, happy, cross, dizzy }
 public enum ScreenMode: Equatable { case code, terminal, test, browser }
 public enum Badge: Equatable { case none, permission, error, offline }
@@ -107,6 +121,16 @@ public struct Pose: Equatable {
     public var buttons: Int?
     /// Stars circling the head; the value is the animation step.
     public var stars: Int?
+    /// Being petted: hearts rise. The value is the animation step.
+    public var hearts: Int?
+    public var angry = false
+    public var yawn = false
+    /// Paws rubbing the eyes after sleeping.
+    public var rub: Int?
+    public var sweat: Int?
+    /// Something to pass the time with.
+    public var play: IdlePlay?
+    public var playStep = 0
     public init() {}
 }
 
@@ -119,6 +143,13 @@ public struct DirectorInput {
     public var hovering = false
     public var dragging = false
     public var dizzy = false
+    public var petting = false
+    public var greeting = false
+    public var annoyed = false
+    /// Seconds since the pet was let go from high up.
+    public var fall: Double?
+    /// The current work has been going on for a long time.
+    public var tired = false
     public var agents = 0
     public var idleMotion = true
     public var props = true
@@ -161,6 +192,8 @@ public struct Director {
     private var landStart: Double?
     private var gazeX = 0.0
     private var gazeY = 0.0
+    private var wakeStart: Double?
+    private var tiredSince: Double?
 
     public init(seed: UInt64 = 7) { rng = Random(state: seed) }
 
@@ -181,6 +214,8 @@ public struct Director {
             if t - sceneStart < 0.7 { return }
         }
         lingerStart = nil
+        if scene == .sleep && wanted == .idle { wakeStart = t }
+        else if wanted != .idle { wakeStart = nil }
         scene = wanted
         sceneStart = t
         if wanted.prop == .book { startLine(0, at: t + Self.enterDuration(.book)) }
@@ -201,7 +236,11 @@ public struct Director {
         resolveScene(input.scene, at: t)
 
         // Prop presence is one value moving toward 0 or 1, so any interruption reverses cleanly.
-        let wantedProp: Prop = input.props ? scene.prop : .none
+        // Long work: sweat, and every so often a break with a cup of coffee.
+        let working = input.tired && (scene.isWork || scene == .thinking)
+        if !working { tiredSince = nil } else if tiredSince == nil { tiredSince = t }
+        let coffee = tiredSince.map { (t - $0).truncatingRemainder(dividingBy: 45) < 6 } ?? false
+        let wantedProp: Prop = !input.props ? .none : coffee ? .coffee : scene.prop
         if input.reduceMotion {
             prop = wantedProp; presence = wantedProp == .none ? 0 : 1; turn = nil
         } else if prop != wantedProp {
@@ -264,16 +303,38 @@ public struct Director {
                 let phase = t.truncatingRemainder(dividingBy: 13)
                 if !input.cursorNear && phase > 6 && phase < 7.6 { workX = phase < 6.8 ? -3 : 3 }
                 if phase > 10 && phase < 11.2 { p.feet[3] = Int(t / 0.15) % 2 == 0 ? -2 : 0 }
-                // Plays with a spark: it drifts in, bounces three times and is gone again.
-                let play = t.truncatingRemainder(dividingBy: 34)
-                if play > 24 && play < 28 {
-                    let u = (play - 24) / 4
-                    let hop = abs(sin(u * .pi * 3))
-                    p.spark = Int(t / 0.1) % 8
-                    p.sparkY = (46 - hop * 28).rounded()
-                    if !input.cursorNear { workX = 4; workY = hop > 0.5 ? -2 : 2 }
-                    p.rightArm = hop < 0.3 ? -4 : 0
-                    if u > 0.85 { p.eyes = .happy }
+                // Every half minute something to pass the time: spark, juggling, newspaper, ball in turn.
+                let period = 34.0
+                let play = t.truncatingRemainder(dividingBy: period)
+                if play > 24 && play < 30 {
+                    let u = (play - 24) / 6
+                    switch Int(t / period) % 4 {
+                    case 0:
+                        let hop = abs(sin(u * .pi * 4))
+                        p.spark = Int(t / 0.1) % 8
+                        p.sparkY = (46 - hop * 28).rounded()
+                        if !input.cursorNear { workX = 4; workY = hop > 0.5 ? -2 : 2 }
+                        p.rightArm = hop < 0.3 ? -4 : 0
+                    case 1:
+                        p.play = .juggle
+                        p.playStep = Int(t / 0.1)
+                        let left = Int(t / 0.3) % 2 == 0
+                        p.leftArm = left ? -5 : -1
+                        p.rightArm = left ? -1 : -5
+                        workX = left ? -2 : 2; workY = -2
+                    case 2:
+                        p.play = .news
+                        p.playStep = Int(u * 12)
+                        workX = -3 + 6 * (u * 5).truncatingRemainder(dividingBy: 1); workY = 3
+                    default:
+                        p.play = .ball
+                        p.playStep = Int(t / 0.1)
+                        let hop = abs(sin(t * 5))
+                        p.rightArm = hop < 0.35 ? -4 : 1
+                        workX = 4; workY = hop > 0.5 ? 0 : 3
+                    }
+                    cursorFollows = false
+                    if u > 0.9 { p.eyes = .happy }
                 }
             }
         case .sleep:
@@ -395,6 +456,33 @@ public struct Director {
         case .offline:
             p.badge = .offline
             workY = 1
+        case .commit, .push, .install, .delete, .websearch, .todo:
+            let beat = still ? 6 : Int(age / 0.1)
+            p.tick = beat
+            switch scene {
+            case .commit:
+                workX = 0; workY = 4
+                if !still && beat % 12 >= 6 && beat % 12 < 8 { p.squash = 2 }
+            case .push:
+                let u = Double(beat % 22) / 22
+                workX = 4; workY = u < 0.25 ? 2 : -3
+                if u > 0.8 { p.eyes = .happy }
+                p.rightArm = u > 0.5 ? -5 : 0
+            case .install:
+                workX = (beat / 11) % 2 == 0 ? -4 : 4
+                workY = Double(beat % 11) / 11 * 5 - 2
+            case .delete:
+                let u = Double(beat % 12) / 12
+                workX = -3 + 7 * u; workY = 2
+                p.leftArm = u < 0.3 ? -5 : 1
+            case .websearch:
+                workX = 3; workY = -2
+                p.squash = !still && sin(t * 1.6) > 0.6 ? 1 : 0
+            default:
+                workX = still ? 0 : Double(beat % 6) - 3
+                workY = 2 + Double(min(3, (beat / 8) % 5))
+                if (beat / 8) % 5 == 4 { p.eyes = .happy }
+            }
         case .compacting:
             // Press the pages flat, hold, let go; the spark keeps turning.
             let u = still ? 0.75 : (age / 2.0).truncatingRemainder(dividingBy: 1)
@@ -434,7 +522,7 @@ public struct Director {
             p.feet = [[-2.0, -3, -3, -2], [0, -4, -2, -4], [-3, -2, -4, -1], [-4, -1, -1, -3]][kick]
             p.leftArm = kick < 2 ? -5 : -2
             p.rightArm = kick < 2 ? -2 : -5
-            p.dots = nil; p.sleepZ = nil; p.spark = nil
+            p.dots = nil; p.sleepZ = nil; p.spark = nil; p.play = nil; p.yawn = false; p.rub = nil
             p.bodyDY = -2
             p.squash = -2
             p.eyes = .normal
@@ -449,6 +537,65 @@ public struct Director {
             else { p.squash = t - l < 0.08 ? 4 : t - l < 0.15 ? -1 : 2 }
         }
 
+        // Break and sweat during long work.
+        if tiredSince != nil {
+            p.sweat = still ? 0 : Int(t / 0.15) % 8
+            if prop == .coffee {
+                let sip = !still && t.truncatingRemainder(dividingBy: 2.4) > 1.4
+                p.tick = Int(t / 0.2)
+                p.dots = nil; p.chin = false; p.leftKey = 0; p.rightKey = 0; p.buttons = nil
+                p.eyes = sip ? .happy : .normal
+                p.eyeX = 0; p.eyeY = 2
+                p.readLine = sip ? 1 : 0
+            }
+        }
+
+        // Just woken: rubs the eyes, then yawns.
+        if let w = wakeStart {
+            let e = t - w
+            if e >= 2.2 || still || scene != .idle { wakeStart = nil }
+            else if !input.dragging {
+                p.play = nil; p.spark = nil
+                if e < 1.1 { p.rub = Int(e / 0.14) % 2; p.lid = 1 }
+                else {
+                    p.yawn = true; p.lid = 1
+                    p.squash = -2; p.leftArm = -6; p.rightArm = -6
+                }
+            }
+        }
+
+        // Reactions to the mouse; being carried or dizzy wins over them.
+        if !input.dragging {
+            if let f = input.fall, f < 1.5, !still {
+                p.prop = .none; p.presence = 0; p.play = nil; p.spark = nil
+                if f < 0.35 {
+                    let u = f / 0.35
+                    p.bodyDY = -(12 * (1 - u * u)).rounded()
+                    p.squash = -3; p.leftArm = -6; p.rightArm = -6; p.feet = [-2, -3, -3, -2]; p.lid = 0
+                } else if f < 0.5 { p.squash = 5 }
+                else if f < 0.75 { p.bodyDY = -(sin((f - 0.5) / 0.25 * .pi) * 5).rounded(); p.squash = -1 }
+                else if f < 1.3 {
+                    // Shakes it off.
+                    let side = Int(f / 0.08) % 2
+                    p.eyeX = side == 0 ? -3 : 3; p.eyeY = 0; p.lid = 1
+                    p.leftArm = side == 0 ? -4 : 2; p.rightArm = side == 0 ? 2 : -4
+                }
+            } else if input.annoyed {
+                p.angry = true; p.play = nil; p.spark = nil; p.cheer = false; p.wave = nil
+                p.eyes = .normal; p.lid = 0.45; p.eyeX = -4; p.eyeY = 0
+                p.leftArm = 3; p.rightArm = 3
+                p.feet[3] = !still && Int(t / 0.18) % 2 == 0 ? -2 : 0
+            } else if input.petting {
+                p.hearts = still ? 4 : Int(t / 0.12) % 12
+                p.eyes = .happy; p.play = nil; p.spark = nil; p.sleepZ = nil; p.lid = 0
+                p.squash = !still && Int(t / 0.25) % 2 == 0 ? 1 : 0
+            } else if input.greeting {
+                p.play = nil; p.spark = nil
+                p.eyes = .happy
+                if prop == .none { p.wave = still ? 0 : Int(t / 0.15) % 2 }
+            }
+        }
+
         // Dizzy from being flung around: spinning eyes, stars, wobbly legs. Everything else waits.
         if input.dizzy {
             let step = still ? 0 : Int(t / 0.11) % 12
@@ -458,6 +605,7 @@ public struct Director {
             p.prop = .none; p.presence = 0
             p.dots = nil; p.sleepZ = nil; p.spark = nil; p.confetti = nil; p.badge = .none
             p.chin = false; p.cheer = false; p.wave = nil; p.buttons = nil
+            p.hearts = nil; p.angry = false; p.yawn = false; p.rub = nil; p.sweat = nil; p.play = nil
             if !input.dragging {
                 let sway = still ? 0 : (step / 3) % 4
                 p.leftArm = [3.0, 0, -3, 0][sway]
